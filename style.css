@@ -410,6 +410,12 @@ input[type='datetime-local'].field-control {
   font-size: 0.8125rem;
 }
 
+.btn-xs {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 0.75rem;
+}
+
 .btn-primary {
   background-color: var(--accent-primary);
   color: #ffffff;
@@ -826,15 +832,33 @@ input[type='datetime-local'].field-control {
   border-radius: var(--radius-sm);
 }
 
+.dropdown-item-row.is-editing {
+  padding: 8px;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary-ring);
+}
+
 .dropdown-item-value {
   font-size: 0.8125rem;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
+.dropdown-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.dropdown-item-edit,
 .dropdown-item-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -849,9 +873,41 @@ input[type='datetime-local'].field-control {
   transition: color var(--transition-fast), background-color var(--transition-fast);
 }
 
+.dropdown-item-edit:hover {
+  color: var(--accent-primary);
+  background-color: var(--bg-subtle);
+}
+
 .dropdown-item-delete:hover {
   color: var(--danger);
   background-color: var(--danger-soft);
+}
+
+.dropdown-item-edit:focus-visible,
+.dropdown-item-delete:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.dropdown-item-edit-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dropdown-edit-input {
+  height: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.8125rem;
+}
+
+.dropdown-item-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .dropdown-empty-note {

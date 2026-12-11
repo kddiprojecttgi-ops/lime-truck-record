@@ -97,10 +97,14 @@ export const STRINGS = {
 
   dropdownManager: {
     heading: 'Dropdown စာရင်းများ စီမံရန်',
-    subtitle: 'အထက်ပါ ဖောင်နှင့် Filter များတွင် အသုံးပြုမည့် ရွေးချယ်စရာများကို ထည့်သွင်းခြင်း သို့မဟုတ် ဖျက်ခြင်း ပြုလုပ်နိုင်ပါသည်။',
+    subtitle: 'အထက်ပါ ဖောင်နှင့် Filter များတွင် အသုံးပြုမည့် ရွေးချယ်စရာများကို ထည့်သွင်းခြင်း၊ ပြင်ဆင်ခြင်း သို့မဟုတ် ဖျက်ခြင်း ပြုလုပ်နိုင်ပါသည်။',
     expandButton: 'ဖွင့်မည်',
     collapseButton: 'ပိတ်မည်',
     addButton: 'ထည့်မည်',
+    editButtonTitle: 'ပြင်ဆင်မည်',
+    saveEditButton: 'သိမ်းမည်',
+    savingEditButton: 'သိမ်းနေသည်...',
+    cancelEditButton: 'မလုပ်တော့ပါ',
     deleteButtonTitle: 'ဖျက်မည်',
     emptyList: 'စာရင်း မရှိသေးပါ',
     itemCountSuffix: 'ခု',
@@ -147,6 +151,7 @@ export const STRINGS = {
     recordUpdated: 'မှတ်တမ်းကို ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ။',
     recordDeleted: 'မှတ်တမ်းကို ဖျက်လိုက်ပါပြီ။',
     optionAdded: '"{value}" ကို {category} စာရင်းသို့ ထည့်သွင်းပြီးပါပြီ။',
+    optionUpdated: '"{value}" ကို {category} စာရင်းတွင် ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ။',
     optionDeleted: '"{value}" ကို {category} စာရင်းမှ ဖျက်လိုက်ပါပြီ။',
     optionDuplicate: '"{value}" သည် {category} စာရင်းတွင် ရှိပြီးသားဖြစ်ပါသည်။',
     optionEmpty: 'ထည့်သွင်းလိုသော စာသားကို ရိုက်ထည့်ပါ။',

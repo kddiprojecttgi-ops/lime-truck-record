@@ -53,6 +53,8 @@ const state = {
     destination_site: '',
     note: '',
   },
+  /** @type {string | null} */
+  editingOptionKey: null,
   /** @type {(() => Promise<void>) | null} */
   pendingConfirmAction: null,
 };
@@ -369,6 +371,7 @@ function updateConnectionStatus(status) {
  */
 async function loadInitialData(showReconnectToast = false) {
   state.loading = true;
+  state.editingOptionKey = null;
   updateConnectionStatus('connecting');
   renderTableLoading();
 
@@ -897,24 +900,116 @@ function renderDropdownManager() {
       list.className = 'dropdown-items-list';
 
       items.forEach((item) => {
+        const optionKey = `${category}:${item.id}`;
+        const isEditing = state.editingOptionKey === optionKey;
         const li = document.createElement('li');
-        li.className = 'dropdown-item-row';
+        li.className = `dropdown-item-row${isEditing ? ' is-editing' : ''}`;
 
-        const valSpan = document.createElement('span');
-        valSpan.className = 'dropdown-item-value';
-        valSpan.textContent = item.value;
-        valSpan.title = item.value;
+        if (isEditing) {
+          const editForm = document.createElement('form');
+          editForm.className = 'dropdown-item-edit-form';
 
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'dropdown-item-delete';
-        delBtn.textContent = '×';
-        delBtn.title = STRINGS.dropdownManager.deleteButtonTitle;
-        delBtn.setAttribute('aria-label', `${STRINGS.dropdownManager.deleteButtonTitle} ${item.value}`);
-        delBtn.addEventListener('click', () => requestDeleteDropdownOption(category, item));
+          const editInput = document.createElement('input');
+          editInput.type = 'text';
+          editInput.className = 'field-control dropdown-edit-input';
+          editInput.value = item.value;
+          editInput.placeholder = config.placeholder;
+          editInput.setAttribute('aria-label', `${STRINGS.dropdownManager.editButtonTitle} ${config.label}`);
+          editInput.autocomplete = 'off';
 
-        li.appendChild(valSpan);
-        li.appendChild(delBtn);
+          const editActions = document.createElement('div');
+          editActions.className = 'dropdown-item-edit-actions';
+
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'submit';
+          saveBtn.className = 'btn btn-primary btn-xs';
+          saveBtn.textContent = STRINGS.dropdownManager.saveEditButton;
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn btn-secondary btn-xs';
+          cancelBtn.textContent = STRINGS.dropdownManager.cancelEditButton;
+          cancelBtn.addEventListener('click', () => {
+            state.editingOptionKey = null;
+            renderDropdownManager();
+          });
+
+          editInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              state.editingOptionKey = null;
+              renderDropdownManager();
+            }
+          });
+
+          editForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const trimmed = editInput.value.trim();
+            if (!trimmed) {
+              showToast(STRINGS.messages.optionEmpty, 'error');
+              editInput.focus();
+              return;
+            }
+            saveBtn.disabled = true;
+            cancelBtn.disabled = true;
+            editInput.disabled = true;
+            saveBtn.textContent = STRINGS.dropdownManager.savingEditButton;
+
+            const updated = await handleUpdateDropdownOption(category, item, trimmed);
+            if (!updated) {
+              saveBtn.disabled = false;
+              cancelBtn.disabled = false;
+              editInput.disabled = false;
+              saveBtn.textContent = STRINGS.dropdownManager.saveEditButton;
+              editInput.focus();
+            }
+          });
+
+          editActions.appendChild(cancelBtn);
+          editActions.appendChild(saveBtn);
+          editForm.appendChild(editInput);
+          editForm.appendChild(editActions);
+          li.appendChild(editForm);
+
+          requestAnimationFrame(() => {
+            editInput.focus();
+            editInput.select();
+          });
+        } else {
+          const valSpan = document.createElement('span');
+          valSpan.className = 'dropdown-item-value';
+          valSpan.textContent = item.value;
+          valSpan.title = item.value;
+
+          const actionsWrap = document.createElement('div');
+          actionsWrap.className = 'dropdown-item-actions';
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'dropdown-item-edit';
+          editBtn.title = STRINGS.dropdownManager.editButtonTitle;
+          editBtn.setAttribute('aria-label', `${STRINGS.dropdownManager.editButtonTitle} ${item.value}`);
+          editBtn.innerHTML =
+            '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11.333 2A1.886 1.886 0 0 1 14 4.667l-8.333 8.333L2 14l1-3.667L11.333 2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+          editBtn.addEventListener('click', () => {
+            state.editingOptionKey = optionKey;
+            renderDropdownManager();
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'dropdown-item-delete';
+          delBtn.textContent = '×';
+          delBtn.title = STRINGS.dropdownManager.deleteButtonTitle;
+          delBtn.setAttribute('aria-label', `${STRINGS.dropdownManager.deleteButtonTitle} ${item.value}`);
+          delBtn.addEventListener('click', () => requestDeleteDropdownOption(category, item));
+
+          actionsWrap.appendChild(editBtn);
+          actionsWrap.appendChild(delBtn);
+          li.appendChild(valSpan);
+          li.appendChild(actionsWrap);
+        }
+
         list.appendChild(li);
       });
 
@@ -933,6 +1028,11 @@ function setDropdownManagerExpanded(expanded) {
   const body = getEl('dropdown-manager-body');
   const toggleBtn = getEl('btn-toggle-dropdowns');
   const label = getEl('btn-toggle-dropdowns-label');
+
+  if (!expanded && state.editingOptionKey !== null) {
+    state.editingOptionKey = null;
+    renderDropdownManager();
+  }
 
   body.hidden = !expanded;
   toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
@@ -1016,6 +1116,83 @@ async function handleAddDropdownOption(category, value) {
 }
 
 /**
+ * Updates an existing dropdown item value in one of the 4 dropdown categories.
+ * @param {string} category
+ * @param {DropdownOptionItem} item
+ * @param {string} newValue
+ * @returns {Promise<boolean>}
+ */
+async function handleUpdateDropdownOption(category, item, newValue) {
+  const categoryLabel = STRINGS.dropdownManager.categories[category].label;
+
+  if (!newValue) {
+    showToast(STRINGS.messages.optionEmpty, 'error');
+    return false;
+  }
+
+  if (newValue === item.value) {
+    state.editingOptionKey = null;
+    renderDropdownManager();
+    return true;
+  }
+
+  const duplicate = state.options[category].some(
+    (opt) => opt.id !== item.id && opt.value.toLowerCase() === newValue.toLowerCase()
+  );
+  if (duplicate) {
+    showToast(
+      STRINGS.messages.optionDuplicate
+        .replace('{value}', newValue)
+        .replace('{category}', categoryLabel),
+      'error'
+    );
+    return false;
+  }
+
+  try {
+    if (state.storageMode === 'supabase') {
+      await supabaseRequest(`dropdown_options?id=eq.${encodeURIComponent(item.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ value: newValue }),
+      });
+    }
+
+    const oldValue = item.value;
+    state.options[category] = state.options[category].map((opt) =>
+      opt.id === item.id ? { ...opt, value: newValue } : opt
+    );
+
+    if (state.filters[category] === oldValue) {
+      const usedInRecords = state.records.some((r) => /** @type {any} */ (r)[category] === oldValue);
+      if (!usedInRecords) {
+        state.filters[category] = '';
+      }
+    }
+
+    if (state.storageMode === 'local') {
+      saveOptionsToLocalStorage();
+    }
+
+    state.editingOptionKey = null;
+    renderAllSelects();
+    renderRecordsTable();
+    renderDropdownManager();
+
+    showToast(
+      STRINGS.messages.optionUpdated
+        .replace('{value}', newValue)
+        .replace('{category}', categoryLabel),
+      'success'
+    );
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    showToast(`${STRINGS.messages.supabaseErrorPrefix}${msg}`, 'error');
+    return false;
+  }
+}
+
+/**
  * Opens confirmation modal to delete a dropdown item.
  * @param {string} category
  * @param {DropdownOptionItem} item
@@ -1032,6 +1209,10 @@ function requestDeleteDropdownOption(category, item) {
         await supabaseRequest(`dropdown_options?id=eq.${encodeURIComponent(item.id)}`, {
           method: 'DELETE',
         });
+      }
+
+      if (state.editingOptionKey === `${category}:${item.id}`) {
+        state.editingOptionKey = null;
       }
 
       state.options[category] = state.options[category].filter((opt) => opt.id !== item.id);
