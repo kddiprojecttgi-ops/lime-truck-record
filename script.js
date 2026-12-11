@@ -1,0 +1,1530 @@
+import { STRINGS } from './strings.js';
+
+const SUPABASE_URL = 'https://dpieotagixxxxsdwwxud.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_hkLzRA2IBEpTKNNACgU9Zw_lx5i7MPp';
+
+const LOCAL_STORAGE_KEYS = {
+  records: 'deliver_record_entries_v1',
+  options: 'deliver_record_dropdowns_v1',
+};
+
+const DROPDOWN_CATEGORIES = ['kiln_no', 'truck_no', 'tonnage', 'destination_site'];
+const PAGE_SIZE = 50;
+
+/**
+ * @typedef {Object} DeliveryRecord
+ * @property {string} id
+ * @property {string} delivery_date
+ * @property {string} kiln_no
+ * @property {string} truck_no
+ * @property {string} tonnage
+ * @property {string} destination_site
+ * @property {string} note
+ * @property {string} [created_at]
+ */
+
+/**
+ * @typedef {Object} DropdownOptionItem
+ * @property {string} id
+ * @property {string} category
+ * @property {string} value
+ */
+
+const state = {
+  /** @type {'supabase' | 'local'} */
+  storageMode: 'supabase',
+  loading: true,
+  submittingAdd: false,
+  submittingEdit: false,
+  currentPage: 1,
+  /** @type {DeliveryRecord[]} */
+  records: [],
+  /** @type {Record<string, DropdownOptionItem[]>} */
+  options: {
+    kiln_no: [],
+    truck_no: [],
+    tonnage: [],
+    destination_site: [],
+  },
+  filters: {
+    kiln_no: '',
+    truck_no: '',
+    tonnage: '',
+    destination_site: '',
+    note: '',
+  },
+  /** @type {(() => Promise<void>) | null} */
+  pendingConfirmAction: null,
+};
+
+/**
+ * @param {string} id
+ * @returns {HTMLElement}
+ */
+function getEl(id) {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(`Missing required element #${id}`);
+  }
+  return el;
+}
+
+/**
+ * Returns the next sequential positive integer ID string (1, 2, 3, ...) for a collection.
+ * @param {Array<{ id: string | number }>} items
+ * @returns {string}
+ */
+function getNextSequentialId(items) {
+  let maxId = 0;
+  items.forEach((item) => {
+    const parsed = Number.parseInt(String(item.id), 10);
+    if (Number.isFinite(parsed) && parsed > maxId) {
+      maxId = parsed;
+    }
+  });
+  return String(maxId + 1);
+}
+
+/**
+ * Returns all dropdown option items flattened across categories.
+ * @returns {DropdownOptionItem[]}
+ */
+function getAllDropdownOptions() {
+  return DROPDOWN_CATEGORIES.flatMap((cat) => state.options[cat] || []);
+}
+
+/**
+ * Formats an ISO string or Date to "20-Jan-2026 09:30 AM"
+ * @param {string | Date} input
+ * @returns {string}
+ */
+function formatDisplayDate(input) {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) {
+    return String(input || '');
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = STRINGS.months[date.getMonth()] || 'Jan';
+  const year = date.getFullYear();
+
+  const hours24 = date.getHours();
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  const hh = String(hours12).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+
+  return `${day}-${month}-${year} ${hh}:${mm} ${period}`;
+}
+
+/**
+ * Formats a Date or ISO string for <input type="datetime-local"> (YYYY-MM-DDTHH:mm)
+ * @param {string | Date} input
+ * @returns {string}
+ */
+function toDatetimeLocalValue(input) {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+/**
+ * Converts <input type="datetime-local"> value to ISO string
+ * @param {string} localValue
+ * @returns {string}
+ */
+function fromDatetimeLocalValue(localValue) {
+  if (!localValue) {
+    return new Date().toISOString();
+  }
+  const parsed = new Date(localValue);
+  if (Number.isNaN(parsed.getTime())) {
+    return new Date().toISOString();
+  }
+  return parsed.toISOString();
+}
+
+/**
+ * Plain-JS Supabase REST client using publishable key in `apikey` header.
+ * @param {string} path
+ * @param {RequestInit} [options]
+ * @returns {Promise<any>}
+ */
+async function supabaseRequest(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  headers.set('apikey', SUPABASE_PUBLISHABLE_KEY);
+  headers.set('Content-Type', 'application/json');
+
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (!response.ok) {
+    let detail = response.statusText;
+    try {
+      const errJson = await response.json();
+      detail = errJson.message || errJson.hint || errJson.error || detail;
+    } catch {
+      // ignore non-JSON error body
+    }
+    const err = new Error(detail || `HTTP ${response.status}`);
+    /** @type {any} */ (err).status = response.status;
+    throw err;
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Loads options & records from localStorage fallback.
+ */
+function loadFromLocalStorage() {
+  try {
+    const rawOptions = localStorage.getItem(LOCAL_STORAGE_KEYS.options);
+    if (rawOptions) {
+      const parsedOptions = JSON.parse(rawOptions);
+      DROPDOWN_CATEGORIES.forEach((cat) => {
+        state.options[cat] = Array.isArray(parsedOptions[cat]) ? parsedOptions[cat] : [];
+      });
+    } else {
+      let nextOptionId = 1;
+      DROPDOWN_CATEGORIES.forEach((cat) => {
+        const defaults = STRINGS.defaultOptions[cat] || [];
+        state.options[cat] = defaults.map((val) => ({
+          id: String(nextOptionId++),
+          category: cat,
+          value: val,
+        }));
+      });
+      saveOptionsToLocalStorage();
+    }
+
+    const rawRecords = localStorage.getItem(LOCAL_STORAGE_KEYS.records);
+    state.records = rawRecords ? JSON.parse(rawRecords) : [];
+    sortRecords();
+  } catch {
+    state.records = [];
+    DROPDOWN_CATEGORIES.forEach((cat) => {
+      state.options[cat] = [];
+    });
+  }
+}
+
+function saveRecordsToLocalStorage() {
+  localStorage.setItem(LOCAL_STORAGE_KEYS.records, JSON.stringify(state.records));
+}
+
+function saveOptionsToLocalStorage() {
+  localStorage.setItem(LOCAL_STORAGE_KEYS.options, JSON.stringify(state.options));
+}
+
+function sortRecords() {
+  state.records.sort((a, b) => {
+    const timeA = new Date(a.delivery_date).getTime() || 0;
+    const timeB = new Date(b.delivery_date).getTime() || 0;
+    if (timeB !== timeA) {
+      return timeB - timeA;
+    }
+    const createdA = new Date(a.created_at || 0).getTime() || 0;
+    const createdB = new Date(b.created_at || 0).getTime() || 0;
+    return createdB - createdA;
+  });
+}
+
+/**
+ * Initializes UI copy from strings.js
+ */
+function applyStrings() {
+  document.title = STRINGS.app.documentTitle;
+
+  getEl('brand-title').textContent = STRINGS.app.brandTitle;
+  getEl('nav-add').textContent = STRINGS.nav.addRecord;
+  getEl('nav-records').textContent = STRINGS.nav.records;
+  getEl('nav-dropdowns').textContent = STRINGS.nav.dropdowns;
+  getEl('btn-reload-page').textContent = STRINGS.nav.reloadPage;
+
+  updateConnectionStatus('connecting');
+
+  getEl('sync-banner-title').textContent = STRINGS.sync.localFallbackTitle;
+  getEl('sync-banner-text').textContent = STRINGS.sync.localFallbackText;
+  getEl('btn-retry-sync').textContent = STRINGS.sync.retryButton;
+  getEl('btn-dismiss-banner').textContent = STRINGS.sync.dismissButton;
+
+  // Add Form
+  getEl('add-form-heading').textContent = STRINGS.addForm.heading;
+  getEl('add-form-subtitle').textContent = STRINGS.addForm.subtitle;
+  getEl('label-date').textContent = STRINGS.addForm.fields.date;
+  getEl('label-kiln').textContent = STRINGS.addForm.fields.kiln;
+  getEl('label-truck').textContent = STRINGS.addForm.fields.truck;
+  getEl('label-tonnage').textContent = STRINGS.addForm.fields.tonnage;
+  getEl('label-site').textContent = STRINGS.addForm.fields.site;
+  getEl('label-note').textContent = STRINGS.addForm.fields.note;
+
+  /** @type {HTMLInputElement} */ (getEl('input-note')).placeholder = STRINGS.addForm.placeholders.note;
+  getEl('btn-set-now').textContent = STRINGS.addForm.setNowButton;
+  getEl('btn-submit-record').textContent = STRINGS.addForm.submitButton;
+
+  // Records Section
+  getEl('records-heading').textContent = STRINGS.recordsSection.heading;
+  getEl('btn-clear-filters').textContent = STRINGS.recordsSection.clearFiltersButton;
+  getEl('btn-print-table').textContent = STRINGS.recordsSection.printButton;
+
+  // Column Headers & Embedded Filters
+  getEl('th-no').textContent = STRINGS.table.headers.no;
+  getEl('th-date').textContent = STRINGS.table.headers.date;
+  getEl('th-kiln').textContent = STRINGS.table.headers.kiln;
+  getEl('th-truck').textContent = STRINGS.table.headers.truck;
+  getEl('th-tonnage').textContent = STRINGS.table.headers.tonnage;
+  getEl('th-site').textContent = STRINGS.table.headers.site;
+  getEl('th-note').textContent = STRINGS.table.headers.note;
+  getEl('th-actions').textContent = STRINGS.table.headers.actions;
+
+  getEl('filter-kiln').setAttribute('aria-label', STRINGS.filters.kilnLabel);
+  getEl('filter-truck').setAttribute('aria-label', STRINGS.filters.truckLabel);
+  getEl('filter-tonnage').setAttribute('aria-label', STRINGS.filters.tonnageLabel);
+  getEl('filter-site').setAttribute('aria-label', STRINGS.filters.siteLabel);
+  getEl('filter-note').setAttribute('aria-label', STRINGS.filters.noteLabel);
+  /** @type {HTMLInputElement} */ (getEl('filter-note')).placeholder = STRINGS.filters.notePlaceholder;
+
+  // Dropdown Manager
+  getEl('dropdown-manager-heading').textContent = STRINGS.dropdownManager.heading;
+  getEl('dropdown-manager-subtitle').textContent = STRINGS.dropdownManager.subtitle;
+  setDropdownManagerExpanded(false);
+
+  // Edit Modal
+  getEl('edit-modal-title').textContent = STRINGS.editModal.title;
+  getEl('label-edit-date').textContent = STRINGS.addForm.fields.date;
+  getEl('label-edit-kiln').textContent = STRINGS.addForm.fields.kiln;
+  getEl('label-edit-truck').textContent = STRINGS.addForm.fields.truck;
+  getEl('label-edit-tonnage').textContent = STRINGS.addForm.fields.tonnage;
+  getEl('label-edit-site').textContent = STRINGS.addForm.fields.site;
+  getEl('label-edit-note').textContent = STRINGS.addForm.fields.note;
+  /** @type {HTMLInputElement} */ (getEl('edit-note')).placeholder = STRINGS.addForm.placeholders.note;
+  getEl('btn-cancel-edit').textContent = STRINGS.editModal.cancelButton;
+  getEl('btn-save-edit').textContent = STRINGS.editModal.saveButton;
+
+  // Confirm Modal
+  getEl('btn-cancel-confirm').textContent = STRINGS.confirmModal.cancelButton;
+  getEl('btn-accept-confirm').textContent = STRINGS.confirmModal.confirmDeleteButton;
+
+  // Print Header Title
+  getEl('print-title').textContent = STRINGS.print.title;
+}
+
+/**
+ * Displays a brief toast notification.
+ * @param {string} message
+ * @param {'info' | 'success' | 'error'} [variant]
+ */
+function showToast(message, variant = 'info') {
+  const region = getEl('toast-region');
+  const toast = document.createElement('div');
+  toast.className = `toast-item ${variant === 'success' ? 'toast-success' : variant === 'error' ? 'toast-error' : ''}`;
+  toast.textContent = message;
+  region.appendChild(toast);
+
+  requestAnimationFrame(() => {
+    toast.classList.add('is-visible');
+  });
+
+  setTimeout(() => {
+    toast.classList.remove('is-visible');
+    setTimeout(() => {
+      toast.remove();
+    }, 220);
+  }, 3200);
+}
+
+/**
+ * Updates the connection status textview title above the Add Record form.
+ * @param {'connecting' | 'connected'} status
+ */
+function updateConnectionStatus(status) {
+  const statusEl = getEl('connection-status-text');
+  statusEl.classList.remove('is-connecting', 'is-connected');
+  if (status === 'connected') {
+    statusEl.textContent = STRINGS.sync.connectedTitle;
+    statusEl.classList.add('is-connected');
+  } else {
+    statusEl.textContent = STRINGS.sync.connectingTitle;
+    statusEl.classList.add('is-connecting');
+  }
+}
+
+/**
+ * Loads all data from Supabase or falls back to localStorage.
+ * @param {boolean} [showReconnectToast]
+ */
+async function loadInitialData(showReconnectToast = false) {
+  state.loading = true;
+  updateConnectionStatus('connecting');
+  renderTableLoading();
+
+  try {
+    const [optionsRows, recordRows] = await Promise.all([
+      supabaseRequest('dropdown_options?select=id,category,value,created_at&order=created_at.asc'),
+      supabaseRequest(
+        'delivery_records?select=id,delivery_date,kiln_no,truck_no,tonnage,destination_site,note,created_at&order=delivery_date.desc,created_at.desc'
+      ),
+    ]);
+
+    state.storageMode = 'supabase';
+    updateConnectionStatus('connected');
+    getEl('sync-banner').hidden = true;
+
+    DROPDOWN_CATEGORIES.forEach((cat) => {
+      state.options[cat] = [];
+    });
+
+    if (Array.isArray(optionsRows)) {
+      optionsRows.forEach((item) => {
+        if (DROPDOWN_CATEGORIES.includes(item.category)) {
+          state.options[item.category].push({
+            id: String(item.id),
+            category: item.category,
+            value: String(item.value),
+          });
+        }
+      });
+    }
+
+    state.records = Array.isArray(recordRows)
+      ? recordRows.map((row) => ({
+          id: String(row.id),
+          delivery_date: String(row.delivery_date),
+          kiln_no: String(row.kiln_no || ''),
+          truck_no: String(row.truck_no || ''),
+          tonnage: String(row.tonnage || ''),
+          destination_site: String(row.destination_site || ''),
+          note: String(row.note || ''),
+          created_at: row.created_at ? String(row.created_at) : undefined,
+        }))
+      : [];
+
+    sortRecords();
+
+    if (showReconnectToast) {
+      showToast(STRINGS.messages.supabaseConnected, 'success');
+    }
+  } catch {
+    state.storageMode = 'local';
+    updateConnectionStatus('connecting');
+    getEl('sync-banner').hidden = false;
+    loadFromLocalStorage();
+  } finally {
+    state.loading = false;
+    renderAll();
+  }
+}
+
+/**
+ * Populates a <select> element with option strings while preserving current selection if possible.
+ * @param {HTMLSelectElement} selectEl
+ * @param {string[]} values
+ * @param {string} placeholderLabel
+ * @param {string} [forcedValue]
+ */
+function populateSelect(selectEl, values, placeholderLabel, forcedValue) {
+  const previousValue = forcedValue !== undefined ? forcedValue : selectEl.value;
+  selectEl.innerHTML = '';
+
+  const defaultOpt = document.createElement('option');
+  defaultOpt.value = '';
+  defaultOpt.textContent = placeholderLabel;
+  selectEl.appendChild(defaultOpt);
+
+  const uniqueValues = [...new Set(values)];
+  if (previousValue && !uniqueValues.includes(previousValue)) {
+    uniqueValues.push(previousValue);
+  }
+
+  uniqueValues.forEach((val) => {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    selectEl.appendChild(opt);
+  });
+
+  if (previousValue && uniqueValues.includes(previousValue)) {
+    selectEl.value = previousValue;
+  } else {
+    selectEl.value = '';
+  }
+}
+
+/**
+ * Renders all dropdown selects across Add Form, Edit Modal, and Filter Bar.
+ */
+function renderAllSelects() {
+  const formSelectMap = [
+    { elId: 'input-kiln', cat: 'kiln_no' },
+    { elId: 'input-truck', cat: 'truck_no' },
+    { elId: 'input-tonnage', cat: 'tonnage' },
+    { elId: 'input-site', cat: 'destination_site' },
+  ];
+
+  formSelectMap.forEach(({ elId, cat }) => {
+    const selectEl = /** @type {HTMLSelectElement} */ (getEl(elId));
+    const vals = state.options[cat].map((o) => o.value);
+    populateSelect(selectEl, vals, STRINGS.addForm.placeholders.selectOption);
+  });
+
+  const filterSelectMap = [
+    { elId: 'filter-kiln', cat: 'kiln_no' },
+    { elId: 'filter-truck', cat: 'truck_no' },
+    { elId: 'filter-tonnage', cat: 'tonnage' },
+    { elId: 'filter-site', cat: 'destination_site' },
+  ];
+
+  filterSelectMap.forEach(({ elId, cat }) => {
+    const selectEl = /** @type {HTMLSelectElement} */ (getEl(elId));
+    const configuredVals = state.options[cat].map((o) => o.value);
+    const recordVals = state.records.map((r) => /** @type {any} */ (r)[cat]).filter(Boolean);
+    const combined = [...new Set([...configuredVals, ...recordVals])];
+    populateSelect(selectEl, combined, STRINGS.filters.allOption, state.filters[cat]);
+  });
+}
+
+/**
+ * Computes filtered records based on independent column filters.
+ * @returns {DeliveryRecord[]}
+ */
+function getFilteredRecords() {
+  const noteQuery = state.filters.note.trim().toLowerCase();
+
+  return state.records.filter((record) => {
+    if (state.filters.kiln_no && record.kiln_no !== state.filters.kiln_no) {
+      return false;
+    }
+    if (state.filters.truck_no && record.truck_no !== state.filters.truck_no) {
+      return false;
+    }
+    if (state.filters.tonnage && record.tonnage !== state.filters.tonnage) {
+      return false;
+    }
+    if (state.filters.destination_site && record.destination_site !== state.filters.destination_site) {
+      return false;
+    }
+    if (noteQuery) {
+      const noteText = (record.note || '').toLowerCase();
+      if (!noteText.includes(noteQuery)) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * Checks whether any filter is currently active.
+ * @returns {boolean}
+ */
+function hasActiveFilters() {
+  return Boolean(
+    state.filters.kiln_no ||
+      state.filters.truck_no ||
+      state.filters.tonnage ||
+      state.filters.destination_site ||
+      state.filters.note.trim()
+  );
+}
+
+/**
+ * Parses numeric tonnage cleanly for summary totals.
+ * @param {string} val
+ * @returns {number}
+ */
+function parseTonnageValue(val) {
+  const cleaned = String(val || '').replace(/[^0-9.-]/g, '');
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+/**
+ * Formats tonnage sum cleanly without ugly floating point decimals.
+ * @param {DeliveryRecord[]} records
+ * @returns {string}
+ */
+function computeTotalTonnage(records) {
+  const sum = records.reduce((acc, rec) => acc + parseTonnageValue(rec.tonnage), 0);
+  const rounded = Math.round(sum * 100) / 100;
+  return String(rounded);
+}
+
+function renderTableLoading() {
+  getEl('table-loading').hidden = false;
+  getEl('table-empty').hidden = true;
+  getEl('pagination-bar').hidden = true;
+  getEl('records-tbody').innerHTML = '';
+}
+
+/**
+ * Renders record rows into #records-tbody starting at a sequential 0-based index offset.
+ * @param {DeliveryRecord[]} rows
+ * @param {number} startIndex
+ */
+function renderTableRows(rows, startIndex) {
+  const tbody = getEl('records-tbody');
+  tbody.innerHTML = '';
+
+  const fragment = document.createDocumentFragment();
+  rows.forEach((record, index) => {
+    const tr = document.createElement('tr');
+
+    const tdNo = document.createElement('td');
+    tdNo.className = 'col-no';
+    tdNo.dataset.label = STRINGS.table.headers.no;
+    tdNo.textContent = String(startIndex + index + 1);
+
+    const tdDate = document.createElement('td');
+    tdDate.className = 'col-date';
+    tdDate.dataset.label = STRINGS.table.headers.date;
+    tdDate.textContent = formatDisplayDate(record.delivery_date);
+
+    const tdKiln = document.createElement('td');
+    tdKiln.className = 'col-kiln';
+    tdKiln.dataset.label = STRINGS.table.headers.kiln;
+    tdKiln.textContent = record.kiln_no;
+
+    const tdTruck = document.createElement('td');
+    tdTruck.className = 'col-truck';
+    tdTruck.dataset.label = STRINGS.table.headers.truck;
+    tdTruck.textContent = record.truck_no;
+
+    const tdTonnage = document.createElement('td');
+    tdTonnage.className = 'col-tonnage numeric-col';
+    tdTonnage.dataset.label = STRINGS.table.headers.tonnage;
+    tdTonnage.textContent = record.tonnage;
+
+    const tdSite = document.createElement('td');
+    tdSite.className = 'col-site';
+    tdSite.dataset.label = STRINGS.table.headers.site;
+    tdSite.textContent = record.destination_site;
+
+    const tdNote = document.createElement('td');
+    tdNote.className = 'col-note';
+    tdNote.dataset.label = STRINGS.table.headers.note;
+    tdNote.textContent = record.note ? record.note : STRINGS.table.emptyNoteFallback;
+
+    const tdActions = document.createElement('td');
+    tdActions.className = 'col-actions no-print';
+
+    const actionWrap = document.createElement('div');
+    actionWrap.className = 'row-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn-row-edit';
+    editBtn.textContent = STRINGS.table.editButton;
+    editBtn.addEventListener('click', () => openEditModal(record));
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'btn btn-row-delete';
+    deleteBtn.textContent = STRINGS.table.deleteButton;
+    deleteBtn.addEventListener('click', () => requestDeleteRecord(record));
+
+    actionWrap.appendChild(editBtn);
+    actionWrap.appendChild(deleteBtn);
+    tdActions.appendChild(actionWrap);
+
+    tr.appendChild(tdNo);
+    tr.appendChild(tdDate);
+    tr.appendChild(tdKiln);
+    tr.appendChild(tdTruck);
+    tr.appendChild(tdTonnage);
+    tr.appendChild(tdSite);
+    tr.appendChild(tdNote);
+    tr.appendChild(tdActions);
+
+    fragment.appendChild(tr);
+  });
+
+  tbody.appendChild(fragment);
+}
+
+/**
+ * Builds compact page number list (numbers and '...') for pagination controls.
+ * @param {number} currentPage
+ * @param {number} totalPages
+ * @returns {(number | 'ellipsis')[]}
+ */
+function getPaginationItems(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  /** @type {(number | 'ellipsis')[]} */
+  const items = [1];
+  const left = Math.max(2, currentPage - 1);
+  const right = Math.min(totalPages - 1, currentPage + 1);
+
+  if (left > 2) {
+    items.push('ellipsis');
+  }
+  for (let p = left; p <= right; p += 1) {
+    items.push(p);
+  }
+  if (right < totalPages - 1) {
+    items.push('ellipsis');
+  }
+  items.push(totalPages);
+  return items;
+}
+
+/**
+ * Renders pagination controls below the table when total rows exceed PAGE_SIZE.
+ * @param {number} filteredCount
+ * @param {number} startIndex
+ * @param {number} endIndex
+ * @param {number} totalPages
+ */
+function renderPagination(filteredCount, startIndex, endIndex, totalPages) {
+  const bar = getEl('pagination-bar');
+  if (filteredCount <= PAGE_SIZE) {
+    bar.hidden = true;
+    return;
+  }
+
+  bar.hidden = false;
+  getEl('pagination-info').textContent = STRINGS.pagination.rangeTemplate
+    .replace('{start}', String(startIndex + 1))
+    .replace('{end}', String(endIndex))
+    .replace('{total}', String(filteredCount))
+    .replace('{page}', String(state.currentPage))
+    .replace('{totalPages}', String(totalPages));
+
+  const controls = getEl('pagination-controls');
+  controls.innerHTML = '';
+
+  const prevBtn = document.createElement('button');
+  prevBtn.type = 'button';
+  prevBtn.className = 'pagination-btn';
+  prevBtn.textContent = STRINGS.pagination.previous;
+  prevBtn.disabled = state.currentPage <= 1;
+  prevBtn.addEventListener('click', () => {
+    if (state.currentPage > 1) {
+      state.currentPage -= 1;
+      renderRecordsTable();
+      getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+  controls.appendChild(prevBtn);
+
+  getPaginationItems(state.currentPage, totalPages).forEach((item) => {
+    if (item === 'ellipsis') {
+      const span = document.createElement('span');
+      span.className = 'pagination-ellipsis';
+      span.textContent = '…';
+      controls.appendChild(span);
+      return;
+    }
+
+    const pageBtn = document.createElement('button');
+    pageBtn.type = 'button';
+    pageBtn.className = `pagination-btn${item === state.currentPage ? ' is-active' : ''}`;
+    pageBtn.textContent = String(item);
+    if (item === state.currentPage) {
+      pageBtn.setAttribute('aria-current', 'page');
+    }
+    pageBtn.addEventListener('click', () => {
+      if (state.currentPage !== item) {
+        state.currentPage = item;
+        renderRecordsTable();
+        getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    controls.appendChild(pageBtn);
+  });
+
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'pagination-btn';
+  nextBtn.textContent = STRINGS.pagination.next;
+  nextBtn.disabled = state.currentPage >= totalPages;
+  nextBtn.addEventListener('click', () => {
+    if (state.currentPage < totalPages) {
+      state.currentPage += 1;
+      renderRecordsTable();
+      getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+  controls.appendChild(nextBtn);
+}
+
+/**
+ * Renders the summary metadata, paginated table rows (50 per page), and empty state.
+ */
+function renderRecordsTable() {
+  getEl('table-loading').hidden = true;
+
+  const filtered = getFilteredRecords();
+  const totalCount = state.records.length;
+  const filteredCount = filtered.length;
+
+  // Records section subtitle
+  getEl('records-count-line').textContent = STRINGS.recordsSection.showingTemplate
+    .replace('{filtered}', String(filteredCount))
+    .replace('{total}', String(totalCount));
+
+  // Clear filters button state
+  const clearBtn = /** @type {HTMLButtonElement} */ (getEl('btn-clear-filters'));
+  clearBtn.disabled = !hasActiveFilters();
+
+  const tbody = getEl('records-tbody');
+  const emptyState = getEl('table-empty');
+
+  if (filteredCount === 0) {
+    tbody.innerHTML = '';
+    getEl('pagination-bar').hidden = true;
+    emptyState.hidden = false;
+    const isFiltered = hasActiveFilters() && totalCount > 0;
+    getEl('empty-title').textContent = isFiltered
+      ? STRINGS.table.emptyFilteredTitle
+      : STRINGS.table.emptyTitle;
+    getEl('empty-description').textContent = isFiltered
+      ? STRINGS.table.emptyFilteredDescription
+      : STRINGS.table.emptyDescription;
+
+    const emptyActionBtn = getEl('btn-empty-action');
+    emptyActionBtn.textContent = isFiltered
+      ? STRINGS.table.emptyActionClear
+      : STRINGS.table.emptyActionAdd;
+    emptyActionBtn.dataset.mode = isFiltered ? 'clear' : 'add';
+    return;
+  }
+
+  emptyState.hidden = true;
+
+  const totalPages = Math.max(1, Math.ceil(filteredCount / PAGE_SIZE));
+  if (state.currentPage > totalPages) {
+    state.currentPage = totalPages;
+  } else if (state.currentPage < 1) {
+    state.currentPage = 1;
+  }
+
+  const startIndex = (state.currentPage - 1) * PAGE_SIZE;
+  const endIndex = Math.min(startIndex + PAGE_SIZE, filteredCount);
+  const pageRows = filtered.slice(startIndex, endIndex);
+
+  renderTableRows(pageRows, startIndex);
+  renderPagination(filteredCount, startIndex, endIndex, totalPages);
+}
+
+/**
+ * Renders the 4-category dropdown option manager below the table.
+ */
+function renderDropdownManager() {
+  const grid = getEl('dropdown-manager-grid');
+  grid.innerHTML = '';
+
+  DROPDOWN_CATEGORIES.forEach((category) => {
+    const config = STRINGS.dropdownManager.categories[category];
+    const items = state.options[category] || [];
+
+    const col = document.createElement('div');
+    col.className = 'dropdown-category-column';
+
+    const header = document.createElement('div');
+    header.className = 'dropdown-category-header';
+
+    const title = document.createElement('h3');
+    title.className = 'dropdown-category-title';
+    title.textContent = config.label;
+
+    const count = document.createElement('span');
+    count.className = 'dropdown-category-count';
+    count.textContent = `${items.length} ${STRINGS.dropdownManager.itemCountSuffix}`;
+
+    header.appendChild(title);
+    header.appendChild(count);
+
+    const addForm = document.createElement('form');
+    addForm.className = 'dropdown-add-form';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'field-control';
+    input.placeholder = config.placeholder;
+    input.setAttribute('aria-label', config.label);
+    input.autocomplete = 'off';
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'submit';
+    addBtn.className = 'btn btn-secondary btn-sm';
+    addBtn.textContent = STRINGS.dropdownManager.addButton;
+
+    addForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const rawVal = input.value.trim();
+      if (!rawVal) {
+        showToast(STRINGS.messages.optionEmpty, 'error');
+        input.focus();
+        return;
+      }
+      addBtn.disabled = true;
+      const added = await handleAddDropdownOption(category, rawVal);
+      addBtn.disabled = false;
+      if (added) {
+        input.value = '';
+      }
+    });
+
+    addForm.appendChild(input);
+    addForm.appendChild(addBtn);
+
+    col.appendChild(header);
+    col.appendChild(addForm);
+
+    if (items.length === 0) {
+      const emptyMsg = document.createElement('p');
+      emptyMsg.className = 'dropdown-empty-note';
+      emptyMsg.textContent = STRINGS.dropdownManager.emptyList;
+      col.appendChild(emptyMsg);
+    } else {
+      const list = document.createElement('ul');
+      list.className = 'dropdown-items-list';
+
+      items.forEach((item) => {
+        const li = document.createElement('li');
+        li.className = 'dropdown-item-row';
+
+        const valSpan = document.createElement('span');
+        valSpan.className = 'dropdown-item-value';
+        valSpan.textContent = item.value;
+        valSpan.title = item.value;
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'dropdown-item-delete';
+        delBtn.textContent = '×';
+        delBtn.title = STRINGS.dropdownManager.deleteButtonTitle;
+        delBtn.setAttribute('aria-label', `${STRINGS.dropdownManager.deleteButtonTitle} ${item.value}`);
+        delBtn.addEventListener('click', () => requestDeleteDropdownOption(category, item));
+
+        li.appendChild(valSpan);
+        li.appendChild(delBtn);
+        list.appendChild(li);
+      });
+
+      col.appendChild(list);
+    }
+
+    grid.appendChild(col);
+  });
+}
+
+/**
+ * Expands or collapses the Dropdown Manager panel body.
+ * @param {boolean} expanded
+ */
+function setDropdownManagerExpanded(expanded) {
+  const body = getEl('dropdown-manager-body');
+  const toggleBtn = getEl('btn-toggle-dropdowns');
+  const label = getEl('btn-toggle-dropdowns-label');
+
+  body.hidden = !expanded;
+  toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  label.textContent = expanded
+    ? STRINGS.dropdownManager.collapseButton
+    : STRINGS.dropdownManager.expandButton;
+}
+
+function renderAll() {
+  renderAllSelects();
+  renderRecordsTable();
+  renderDropdownManager();
+}
+
+/**
+ * Adds a dropdown item for one of the 4 dropdown categories.
+ * @param {string} category
+ * @param {string} value
+ * @returns {Promise<boolean>}
+ */
+async function handleAddDropdownOption(category, value) {
+  const categoryLabel = STRINGS.dropdownManager.categories[category].label;
+  const exists = state.options[category].some(
+    (item) => item.value.toLowerCase() === value.toLowerCase()
+  );
+
+  if (exists) {
+    showToast(
+      STRINGS.messages.optionDuplicate
+        .replace('{value}', value)
+        .replace('{category}', categoryLabel),
+      'error'
+    );
+    return false;
+  }
+
+  try {
+    /** @type {DropdownOptionItem} */
+    let newOption;
+
+    if (state.storageMode === 'supabase') {
+      const rows = await supabaseRequest('dropdown_options', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ category, value }),
+      });
+      const created = Array.isArray(rows) && rows[0] ? rows[0] : null;
+      newOption = {
+        id: created ? String(created.id) : getNextSequentialId(getAllDropdownOptions()),
+        category,
+        value,
+      };
+    } else {
+      newOption = {
+        id: getNextSequentialId(getAllDropdownOptions()),
+        category,
+        value,
+      };
+    }
+
+    state.options[category].push(newOption);
+    if (state.storageMode === 'local') {
+      saveOptionsToLocalStorage();
+    }
+
+    renderAllSelects();
+    renderDropdownManager();
+
+    showToast(
+      STRINGS.messages.optionAdded
+        .replace('{value}', value)
+        .replace('{category}', categoryLabel),
+      'success'
+    );
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    showToast(`${STRINGS.messages.supabaseErrorPrefix}${msg}`, 'error');
+    return false;
+  }
+}
+
+/**
+ * Opens confirmation modal to delete a dropdown item.
+ * @param {string} category
+ * @param {DropdownOptionItem} item
+ */
+function requestDeleteDropdownOption(category, item) {
+  const categoryLabel = STRINGS.dropdownManager.categories[category].label;
+  const message = STRINGS.confirmModal.deleteOptionMessage
+    .replace('{category}', categoryLabel)
+    .replace('{value}', item.value);
+
+  openConfirmModal(STRINGS.confirmModal.deleteOptionTitle, message, async () => {
+    try {
+      if (state.storageMode === 'supabase') {
+        await supabaseRequest(`dropdown_options?id=eq.${encodeURIComponent(item.id)}`, {
+          method: 'DELETE',
+        });
+      }
+
+      state.options[category] = state.options[category].filter((opt) => opt.id !== item.id);
+      if (state.filters[category] === item.value) {
+        state.filters[category] = '';
+      }
+
+      if (state.storageMode === 'local') {
+        saveOptionsToLocalStorage();
+      }
+
+      renderAll();
+      showToast(
+        STRINGS.messages.optionDeleted
+          .replace('{value}', item.value)
+          .replace('{category}', categoryLabel),
+        'success'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`${STRINGS.messages.supabaseErrorPrefix}${msg}`, 'error');
+    }
+  });
+}
+
+/**
+ * Handles Add Record form submission.
+ * @param {SubmitEvent} event
+ */
+async function handleAddRecordSubmit(event) {
+  event.preventDefault();
+  if (state.submittingAdd) {
+    return;
+  }
+
+  const errorEl = getEl('add-form-error');
+  errorEl.hidden = true;
+
+  const dateLocal = /** @type {HTMLInputElement} */ (getEl('input-date')).value;
+  const kiln = /** @type {HTMLSelectElement} */ (getEl('input-kiln')).value;
+  const truck = /** @type {HTMLSelectElement} */ (getEl('input-truck')).value;
+  const tonnage = /** @type {HTMLSelectElement} */ (getEl('input-tonnage')).value;
+  const site = /** @type {HTMLSelectElement} */ (getEl('input-site')).value;
+  const note = /** @type {HTMLInputElement} */ (getEl('input-note')).value.trim();
+
+  if (!dateLocal || !kiln || !truck || !tonnage || !site) {
+    errorEl.textContent = STRINGS.messages.validationRequired;
+    errorEl.hidden = false;
+    return;
+  }
+
+  const payload = {
+    delivery_date: fromDatetimeLocalValue(dateLocal),
+    kiln_no: kiln,
+    truck_no: truck,
+    tonnage,
+    destination_site: site,
+    note,
+  };
+
+  state.submittingAdd = true;
+  const submitBtn = /** @type {HTMLButtonElement} */ (getEl('btn-submit-record'));
+  submitBtn.disabled = true;
+  submitBtn.textContent = STRINGS.addForm.submittingButton;
+
+  try {
+    /** @type {DeliveryRecord} */
+    let createdRecord;
+
+    if (state.storageMode === 'supabase') {
+      const rows = await supabaseRequest('delivery_records', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(payload),
+      });
+      const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+      createdRecord = row
+        ? {
+            id: String(row.id),
+            delivery_date: String(row.delivery_date),
+            kiln_no: String(row.kiln_no || ''),
+            truck_no: String(row.truck_no || ''),
+            tonnage: String(row.tonnage || ''),
+            destination_site: String(row.destination_site || ''),
+            note: String(row.note || ''),
+            created_at: row.created_at ? String(row.created_at) : undefined,
+          }
+        : {
+            id: getNextSequentialId(state.records),
+            ...payload,
+            created_at: new Date().toISOString(),
+          };
+    } else {
+      createdRecord = {
+        id: getNextSequentialId(state.records),
+        ...payload,
+        created_at: new Date().toISOString(),
+      };
+    }
+
+    state.records.unshift(createdRecord);
+    sortRecords();
+    state.currentPage = 1;
+    if (state.storageMode === 'local') {
+      saveRecordsToLocalStorage();
+    }
+
+    resetAddForm();
+    renderAllSelects();
+    renderRecordsTable();
+    showToast(STRINGS.messages.recordAdded, 'success');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errorEl.textContent = `${STRINGS.messages.supabaseErrorPrefix}${msg}`;
+    errorEl.hidden = false;
+  } finally {
+    state.submittingAdd = false;
+    submitBtn.disabled = false;
+    submitBtn.textContent = STRINGS.addForm.submitButton;
+  }
+}
+
+function resetAddForm() {
+  const form = /** @type {HTMLFormElement} */ (getEl('add-record-form'));
+  form.reset();
+  /** @type {HTMLInputElement} */ (getEl('input-date')).value = toDatetimeLocalValue(new Date());
+  getEl('add-form-error').hidden = true;
+}
+
+/**
+ * Opens Edit Modal populated with record fields.
+ * @param {DeliveryRecord} record
+ */
+function openEditModal(record) {
+  getEl('edit-form-error').hidden = true;
+  /** @type {HTMLInputElement} */ (getEl('edit-id')).value = record.id;
+  /** @type {HTMLInputElement} */ (getEl('edit-date')).value = toDatetimeLocalValue(record.delivery_date);
+  /** @type {HTMLInputElement} */ (getEl('edit-note')).value = record.note || '';
+
+  populateSelect(
+    /** @type {HTMLSelectElement} */ (getEl('edit-kiln')),
+    state.options.kiln_no.map((o) => o.value),
+    STRINGS.addForm.placeholders.selectOption,
+    record.kiln_no
+  );
+  populateSelect(
+    /** @type {HTMLSelectElement} */ (getEl('edit-truck')),
+    state.options.truck_no.map((o) => o.value),
+    STRINGS.addForm.placeholders.selectOption,
+    record.truck_no
+  );
+  populateSelect(
+    /** @type {HTMLSelectElement} */ (getEl('edit-tonnage')),
+    state.options.tonnage.map((o) => o.value),
+    STRINGS.addForm.placeholders.selectOption,
+    record.tonnage
+  );
+  populateSelect(
+    /** @type {HTMLSelectElement} */ (getEl('edit-site')),
+    state.options.destination_site.map((o) => o.value),
+    STRINGS.addForm.placeholders.selectOption,
+    record.destination_site
+  );
+
+  getEl('edit-modal').hidden = false;
+  getEl('edit-date').focus();
+}
+
+function closeEditModal() {
+  getEl('edit-modal').hidden = true;
+}
+
+/**
+ * Saves changes from Edit Modal.
+ * @param {SubmitEvent} event
+ */
+async function handleEditRecordSubmit(event) {
+  event.preventDefault();
+  if (state.submittingEdit) {
+    return;
+  }
+
+  const errorEl = getEl('edit-form-error');
+  errorEl.hidden = true;
+
+  const id = /** @type {HTMLInputElement} */ (getEl('edit-id')).value;
+  const dateLocal = /** @type {HTMLInputElement} */ (getEl('edit-date')).value;
+  const kiln = /** @type {HTMLSelectElement} */ (getEl('edit-kiln')).value;
+  const truck = /** @type {HTMLSelectElement} */ (getEl('edit-truck')).value;
+  const tonnage = /** @type {HTMLSelectElement} */ (getEl('edit-tonnage')).value;
+  const site = /** @type {HTMLSelectElement} */ (getEl('edit-site')).value;
+  const note = /** @type {HTMLInputElement} */ (getEl('edit-note')).value.trim();
+
+  if (!dateLocal || !kiln || !truck || !tonnage || !site) {
+    errorEl.textContent = STRINGS.messages.validationRequired;
+    errorEl.hidden = false;
+    return;
+  }
+
+  const updatedFields = {
+    delivery_date: fromDatetimeLocalValue(dateLocal),
+    kiln_no: kiln,
+    truck_no: truck,
+    tonnage,
+    destination_site: site,
+    note,
+  };
+
+  state.submittingEdit = true;
+  const saveBtn = /** @type {HTMLButtonElement} */ (getEl('btn-save-edit'));
+  saveBtn.disabled = true;
+  saveBtn.textContent = STRINGS.editModal.savingButton;
+
+  try {
+    if (state.storageMode === 'supabase') {
+      await supabaseRequest(`delivery_records?id=eq.${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(updatedFields),
+      });
+    }
+
+    state.records = state.records.map((rec) =>
+      rec.id === id ? { ...rec, ...updatedFields } : rec
+    );
+    sortRecords();
+    if (state.storageMode === 'local') {
+      saveRecordsToLocalStorage();
+    }
+
+    closeEditModal();
+    renderAllSelects();
+    renderRecordsTable();
+    showToast(STRINGS.messages.recordUpdated, 'success');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    errorEl.textContent = `${STRINGS.messages.supabaseErrorPrefix}${msg}`;
+    errorEl.hidden = false;
+  } finally {
+    state.submittingEdit = false;
+    saveBtn.disabled = false;
+    saveBtn.textContent = STRINGS.editModal.saveButton;
+  }
+}
+
+/**
+ * Opens confirmation modal to delete a delivery record.
+ * @param {DeliveryRecord} record
+ */
+function requestDeleteRecord(record) {
+  const info = `${formatDisplayDate(record.delivery_date)} · ${record.truck_no}`;
+  const message = STRINGS.confirmModal.deleteRecordMessage.replace('{info}', info);
+
+  openConfirmModal(STRINGS.confirmModal.deleteRecordTitle, message, async () => {
+    try {
+      if (state.storageMode === 'supabase') {
+        await supabaseRequest(`delivery_records?id=eq.${encodeURIComponent(record.id)}`, {
+          method: 'DELETE',
+        });
+      }
+
+      state.records = state.records.filter((r) => r.id !== record.id);
+      if (state.storageMode === 'local') {
+        saveRecordsToLocalStorage();
+      }
+
+      renderAllSelects();
+      renderRecordsTable();
+      showToast(STRINGS.messages.recordDeleted, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`${STRINGS.messages.supabaseErrorPrefix}${msg}`, 'error');
+    }
+  });
+}
+
+/**
+ * @param {string} title
+ * @param {string} message
+ * @param {() => Promise<void>} onConfirm
+ */
+function openConfirmModal(title, message, onConfirm) {
+  getEl('confirm-modal-title').textContent = title;
+  getEl('confirm-modal-message').textContent = message;
+  state.pendingConfirmAction = onConfirm;
+  getEl('confirm-modal').hidden = false;
+  getEl('btn-accept-confirm').focus();
+}
+
+function closeConfirmModal() {
+  getEl('confirm-modal').hidden = true;
+  state.pendingConfirmAction = null;
+}
+
+function clearAllFilters() {
+  state.filters.kiln_no = '';
+  state.filters.truck_no = '';
+  state.filters.tonnage = '';
+  state.filters.destination_site = '';
+  state.filters.note = '';
+  state.currentPage = 1;
+
+  /** @type {HTMLSelectElement} */ (getEl('filter-kiln')).value = '';
+  /** @type {HTMLSelectElement} */ (getEl('filter-truck')).value = '';
+  /** @type {HTMLSelectElement} */ (getEl('filter-tonnage')).value = '';
+  /** @type {HTMLSelectElement} */ (getEl('filter-site')).value = '';
+  /** @type {HTMLInputElement} */ (getEl('filter-note')).value = '';
+
+  renderRecordsTable();
+}
+
+/**
+ * Prepares print metadata header, renders all filtered rows for print, and triggers browser Print / Save as PDF.
+ */
+function handlePrintPdf() {
+  const filtered = getFilteredRecords();
+  getEl('print-generated-at').textContent = `${STRINGS.print.generatedAtLabel} ${formatDisplayDate(new Date())}`;
+
+  const activeParts = [];
+  if (state.filters.kiln_no) {
+    activeParts.push(`${STRINGS.table.headers.kiln}: ${state.filters.kiln_no}`);
+  }
+  if (state.filters.truck_no) {
+    activeParts.push(`${STRINGS.table.headers.truck}: ${state.filters.truck_no}`);
+  }
+  if (state.filters.tonnage) {
+    activeParts.push(`${STRINGS.table.headers.tonnage}: ${state.filters.tonnage}`);
+  }
+  if (state.filters.destination_site) {
+    activeParts.push(`${STRINGS.table.headers.site}: ${state.filters.destination_site}`);
+  }
+  if (state.filters.note.trim()) {
+    activeParts.push(`${STRINGS.table.headers.note}: "${state.filters.note.trim()}"`);
+  }
+
+  const filterSummary =
+    activeParts.length > 0 ? activeParts.join(' · ') : STRINGS.print.allRecordsFilterLabel;
+
+  const summaryRow = getEl('print-summary-row');
+  summaryRow.innerHTML = '';
+
+  const spanFilter = document.createElement('span');
+  spanFilter.textContent = `${STRINGS.print.activeFiltersLabel} ${filterSummary}`;
+
+  const spanCount = document.createElement('span');
+  spanCount.textContent = `${STRINGS.print.totalRowsLabel} ${filtered.length} ${STRINGS.summary.recordsUnit}`;
+
+  const spanTonnage = document.createElement('span');
+  spanTonnage.textContent = `${STRINGS.print.totalTonnageLabel} ${computeTotalTonnage(filtered)} ${STRINGS.summary.tonnageUnit}`;
+
+  summaryRow.appendChild(spanFilter);
+  summaryRow.appendChild(spanCount);
+  summaryRow.appendChild(spanTonnage);
+
+  if (filtered.length > PAGE_SIZE) {
+    renderTableRows(filtered, 0);
+  }
+
+  const restorePaginatedView = () => {
+    window.removeEventListener('afterprint', restorePaginatedView);
+    renderRecordsTable();
+  };
+  window.addEventListener('afterprint', restorePaginatedView);
+
+  window.print();
+}
+
+function bindEvents() {
+  // Set current datetime initially & on "Now" button
+  /** @type {HTMLInputElement} */ (getEl('input-date')).value = toDatetimeLocalValue(new Date());
+  getEl('btn-set-now').addEventListener('click', () => {
+    /** @type {HTMLInputElement} */ (getEl('input-date')).value = toDatetimeLocalValue(new Date());
+  });
+
+  // Add record form
+  getEl('add-record-form').addEventListener('submit', handleAddRecordSubmit);
+
+  // Sync banner actions
+  getEl('btn-retry-sync').addEventListener('click', () => loadInitialData(true));
+  getEl('btn-dismiss-banner').addEventListener('click', () => {
+    getEl('sync-banner').hidden = true;
+  });
+
+  // Topbar reload & table print PDF buttons
+  getEl('btn-reload-page').addEventListener('click', () => {
+    window.location.reload();
+  });
+  getEl('btn-print-table').addEventListener('click', handlePrintPdf);
+
+  // Independent column filters
+  getEl('filter-kiln').addEventListener('change', (e) => {
+    state.filters.kiln_no = /** @type {HTMLSelectElement} */ (e.target).value;
+    state.currentPage = 1;
+    renderRecordsTable();
+  });
+  getEl('filter-truck').addEventListener('change', (e) => {
+    state.filters.truck_no = /** @type {HTMLSelectElement} */ (e.target).value;
+    state.currentPage = 1;
+    renderRecordsTable();
+  });
+  getEl('filter-tonnage').addEventListener('change', (e) => {
+    state.filters.tonnage = /** @type {HTMLSelectElement} */ (e.target).value;
+    state.currentPage = 1;
+    renderRecordsTable();
+  });
+  getEl('filter-site').addEventListener('change', (e) => {
+    state.filters.destination_site = /** @type {HTMLSelectElement} */ (e.target).value;
+    state.currentPage = 1;
+    renderRecordsTable();
+  });
+  getEl('filter-note').addEventListener('input', (e) => {
+    state.filters.note = /** @type {HTMLInputElement} */ (e.target).value;
+    state.currentPage = 1;
+    renderRecordsTable();
+  });
+
+  getEl('btn-clear-filters').addEventListener('click', clearAllFilters);
+
+  // Empty state CTA
+  getEl('btn-empty-action').addEventListener('click', (e) => {
+    const mode = /** @type {HTMLElement} */ (e.currentTarget).dataset.mode;
+    if (mode === 'clear') {
+      clearAllFilters();
+    } else {
+      getEl('input-date').focus();
+      getEl('add-record-section').scrollIntoView({ behavior: 'smooth' });
+    }
+  });
+
+  // Collapsible Dropdown Manager
+  getEl('btn-toggle-dropdowns').addEventListener('click', () => {
+    const isExpanded = getEl('btn-toggle-dropdowns').getAttribute('aria-expanded') === 'true';
+    setDropdownManagerExpanded(!isExpanded);
+  });
+
+  getEl('nav-dropdowns').addEventListener('click', () => {
+    setDropdownManagerExpanded(true);
+  });
+
+  // Edit Modal
+  getEl('edit-record-form').addEventListener('submit', handleEditRecordSubmit);
+  getEl('btn-close-edit').addEventListener('click', closeEditModal);
+  getEl('btn-cancel-edit').addEventListener('click', closeEditModal);
+  getEl('edit-modal').addEventListener('click', (e) => {
+    if (e.target === getEl('edit-modal')) {
+      closeEditModal();
+    }
+  });
+
+  // Confirm Modal
+  getEl('btn-close-confirm').addEventListener('click', closeConfirmModal);
+  getEl('btn-cancel-confirm').addEventListener('click', closeConfirmModal);
+  getEl('confirm-modal').addEventListener('click', (e) => {
+    if (e.target === getEl('confirm-modal')) {
+      closeConfirmModal();
+    }
+  });
+  getEl('btn-accept-confirm').addEventListener('click', async () => {
+    const action = state.pendingConfirmAction;
+    if (!action) {
+      closeConfirmModal();
+      return;
+    }
+    const acceptBtn = /** @type {HTMLButtonElement} */ (getEl('btn-accept-confirm'));
+    acceptBtn.disabled = true;
+    await action();
+    acceptBtn.disabled = false;
+    closeConfirmModal();
+  });
+
+  // Escape closes modals
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!getEl('confirm-modal').hidden) {
+        closeConfirmModal();
+      } else if (!getEl('edit-modal').hidden) {
+        closeEditModal();
+      }
+    }
+  });
+
+  // Auto-refresh connection status on browser network state changes
+  window.addEventListener('online', () => {
+    loadInitialData(true);
+  });
+  window.addEventListener('offline', () => {
+    updateConnectionStatus('connecting');
+  });
+}
+
+function init() {
+  applyStrings();
+  bindEvents();
+  loadInitialData(false);
+}
+
+init();

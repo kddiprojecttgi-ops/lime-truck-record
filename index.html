@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="my">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ထုံးပို့စာရင်း</title>
+    <meta
+      name="description"
+      content="Responsive delivery record management system with filtering, dropdown management, PDF printing, and Supabase integration."
+    />
+    <meta property="og:title" content="ထုံးပို့စာရင်း" />
+    <meta
+      property="og:description"
+      content="Responsive delivery record management system with filtering, dropdown management, PDF printing, and Supabase integration."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ထုံးပို့စာရင်း" />
+    <meta name="theme-color" content="#0f4c81" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+Myanmar:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar no-print">
+      <div class="topbar-inner">
+        <a href="#top" class="brand-wordmark" id="brand-title">ထုံးပို့စာရင်း</a>
+
+        <nav class="topbar-nav" aria-label="Primary navigation">
+          <a href="#add-record-section" class="nav-link" id="nav-add"></a>
+          <a href="#records-section" class="nav-link" id="nav-records"></a>
+          <a href="#dropdown-manager-section" class="nav-link" id="nav-dropdowns"></a>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-secondary" id="btn-reload-page"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" class="page-shell">
+
+      <div id="sync-banner" class="sync-banner no-print" hidden role="status" aria-live="polite">
+        <div class="sync-banner-content">
+          <span class="sync-banner-title" id="sync-banner-title"></span>
+          <span class="sync-banner-text" id="sync-banner-text"></span>
+        </div>
+        <div class="sync-banner-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-sync"></button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-dismiss-banner" aria-label="Dismiss"></button>
+        </div>
+      </div>
+
+      <p
+        id="connection-status-text"
+        class="connection-status-title is-connecting no-print"
+        role="status"
+        aria-live="polite"
+      ></p>
+
+      <!-- Form Above Table: Add New Delivery Record -->
+      <section id="add-record-section" class="panel no-print" aria-labelledby="add-form-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="add-form-heading" class="panel-title"></h2>
+            <p id="add-form-subtitle" class="panel-description"></p>
+          </div>
+        </div>
+
+        <form id="add-record-form" class="record-form" novalidate>
+          <div class="form-grid">
+            <div class="field-group">
+              <div class="field-label-row">
+                <label for="input-date" class="field-label" id="label-date"></label>
+                <button type="button" class="text-action-btn" id="btn-set-now"></button>
+              </div>
+              <input
+                type="datetime-local"
+                id="input-date"
+                name="delivery_date"
+                class="field-control mono-input"
+                required
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="input-kiln" class="field-label" id="label-kiln"></label>
+              <select id="input-kiln" name="kiln_no" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="input-truck" class="field-label" id="label-truck"></label>
+              <select id="input-truck" name="truck_no" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="input-tonnage" class="field-label" id="label-tonnage"></label>
+              <select id="input-tonnage" name="tonnage" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="input-site" class="field-label" id="label-site"></label>
+              <select id="input-site" name="destination_site" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="input-note" class="field-label" id="label-note"></label>
+              <input
+                type="text"
+                id="input-note"
+                name="note"
+                class="field-control"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <p class="form-error" id="add-form-error" role="alert" hidden></p>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="btn-submit-record"></button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- Records Table & Independent Column Filters -->
+      <section id="records-section" class="panel" aria-labelledby="records-heading">
+        <div class="panel-header no-print">
+          <div>
+            <h2 id="records-heading" class="panel-title"></h2>
+            <p id="records-count-line" class="panel-description"></p>
+          </div>
+          <div class="panel-toolbar">
+            <button type="button" class="btn btn-secondary" id="btn-clear-filters"></button>
+            <button type="button" class="btn btn-primary" id="btn-print-table"></button>
+          </div>
+        </div>
+
+        <!-- Print-Only Header -->
+        <div class="print-only print-header">
+          <div class="print-header-top">
+            <h1 id="print-title"></h1>
+            <div class="print-meta" id="print-generated-at"></div>
+          </div>
+          <div class="print-summary-row" id="print-summary-row"></div>
+        </div>
+
+        <div class="table-container">
+          <table class="records-table" id="records-table">
+            <thead>
+              <tr>
+                <th scope="col" class="col-no">
+                  <span class="th-title" id="th-no"></span>
+                </th>
+                <th scope="col" class="col-date">
+                  <span class="th-title" id="th-date"></span>
+                </th>
+                <th scope="col" class="col-kiln">
+                  <div class="th-cell-stack">
+                    <span class="th-title" id="th-kiln"></span>
+                    <select id="filter-kiln" class="th-filter-control no-print"></select>
+                  </div>
+                </th>
+                <th scope="col" class="col-truck">
+                  <div class="th-cell-stack">
+                    <span class="th-title" id="th-truck"></span>
+                    <select id="filter-truck" class="th-filter-control no-print"></select>
+                  </div>
+                </th>
+                <th scope="col" class="col-tonnage numeric-col">
+                  <div class="th-cell-stack">
+                    <span class="th-title" id="th-tonnage"></span>
+                    <select id="filter-tonnage" class="th-filter-control no-print"></select>
+                  </div>
+                </th>
+                <th scope="col" class="col-site">
+                  <div class="th-cell-stack">
+                    <span class="th-title" id="th-site"></span>
+                    <select id="filter-site" class="th-filter-control no-print"></select>
+                  </div>
+                </th>
+                <th scope="col" class="col-note">
+                  <div class="th-cell-stack">
+                    <span class="th-title" id="th-note"></span>
+                    <input
+                      type="search"
+                      id="filter-note"
+                      class="th-filter-control no-print"
+                      autocomplete="off"
+                    />
+                  </div>
+                </th>
+                <th scope="col" class="col-actions no-print">
+                  <span class="th-title" id="th-actions"></span>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody"></tbody>
+          </table>
+
+          <div id="table-loading" class="table-state" hidden>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+          </div>
+
+          <div id="table-empty" class="table-empty" hidden>
+            <p class="empty-title" id="empty-title"></p>
+            <p class="empty-description" id="empty-description"></p>
+            <button type="button" class="btn btn-secondary btn-sm no-print" id="btn-empty-action"></button>
+          </div>
+        </div>
+
+        <div id="pagination-bar" class="pagination-bar no-print" hidden aria-label="Table pagination">
+          <div class="pagination-info" id="pagination-info"></div>
+          <div class="pagination-controls" id="pagination-controls"></div>
+        </div>
+      </section>
+
+      <!-- Form Under Table: Manage Dropdown Items (Collapsed by default) -->
+      <section
+        id="dropdown-manager-section"
+        class="panel no-print"
+        aria-labelledby="dropdown-manager-heading"
+      >
+        <div class="panel-header collapse-header">
+          <div>
+            <h2 id="dropdown-manager-heading" class="panel-title"></h2>
+            <p id="dropdown-manager-subtitle" class="panel-description"></p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-secondary collapse-toggle-btn"
+            id="btn-toggle-dropdowns"
+            aria-expanded="false"
+            aria-controls="dropdown-manager-body"
+          >
+            <span id="btn-toggle-dropdowns-label"></span>
+            <svg
+              class="collapse-chevron"
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 6L8 10L12 6"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div id="dropdown-manager-body" class="collapse-body" hidden>
+          <div class="dropdown-manager-grid" id="dropdown-manager-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Edit Record Modal -->
+    <div id="edit-modal" class="modal-backdrop no-print" hidden role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h3 id="edit-modal-title" class="modal-title"></h3>
+          <button type="button" class="modal-close-btn" id="btn-close-edit" aria-label="Close">×</button>
+        </div>
+
+        <form id="edit-record-form" class="modal-body" novalidate>
+          <input type="hidden" id="edit-id" />
+          <div class="form-grid modal-form-grid">
+            <div class="field-group">
+              <label for="edit-date" class="field-label" id="label-edit-date"></label>
+              <input
+                type="datetime-local"
+                id="edit-date"
+                class="field-control mono-input"
+                required
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="edit-kiln" class="field-label" id="label-edit-kiln"></label>
+              <select id="edit-kiln" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="edit-truck" class="field-label" id="label-edit-truck"></label>
+              <select id="edit-truck" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="edit-tonnage" class="field-label" id="label-edit-tonnage"></label>
+              <select id="edit-tonnage" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="edit-site" class="field-label" id="label-edit-site"></label>
+              <select id="edit-site" class="field-control" required></select>
+            </div>
+
+            <div class="field-group">
+              <label for="edit-note" class="field-label" id="label-edit-note"></label>
+              <input
+                type="text"
+                id="edit-note"
+                class="field-control"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <p class="form-error" id="edit-form-error" role="alert" hidden></p>
+
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="btn-cancel-edit"></button>
+            <button type="submit" class="btn btn-primary" id="btn-save-edit"></button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="confirm-modal" class="modal-backdrop no-print" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="modal-dialog modal-dialog-sm">
+        <div class="modal-header">
+          <h3 id="confirm-modal-title" class="modal-title"></h3>
+          <button type="button" class="modal-close-btn" id="btn-close-confirm" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p id="confirm-modal-message" class="confirm-message"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-confirm"></button>
+          <button type="button" class="btn btn-danger" id="btn-accept-confirm"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Toast Region -->
+    <div id="toast-region" class="toast-region no-print" aria-live="polite" aria-atomic="true"></div>
+
+    <script type="module" src="./script.js"></script>
+  </body>
+</html>
