@@ -9,6 +9,13 @@ const LOCAL_STORAGE_KEYS = {
 };
 
 const DROPDOWN_CATEGORIES = ['kiln_no', 'truck_no', 'tonnage', 'destination_site'];
+const FILTER_COLUMNS = [
+  { cat: 'kiln_no', labelKey: 'kilnLabel' },
+  { cat: 'truck_no', labelKey: 'truckLabel' },
+  { cat: 'tonnage', labelKey: 'tonnageLabel' },
+  { cat: 'destination_site', labelKey: 'siteLabel' },
+];
+const CHECKBOX_FILTER_KEYS = ['kiln_no', 'truck_no', 'tonnage', 'destination_site'];
 const PAGE_SIZE = 50;
 
 /**
@@ -47,11 +54,22 @@ const state = {
     destination_site: [],
   },
   filters: {
-    kiln_no: '',
-    truck_no: '',
-    tonnage: '',
-    destination_site: '',
+    /** @type {string[]} */
+    kiln_no: [],
+    /** @type {string[]} */
+    truck_no: [],
+    /** @type {string[]} */
+    tonnage: [],
+    /** @type {string[]} */
+    destination_site: [],
     note: '',
+  },
+  /** @type {Record<string, boolean>} */
+  expandedFilterColumns: {
+    kiln_no: false,
+    truck_no: false,
+    tonnage: false,
+    destination_site: false,
   },
   /** @type {string | null} */
   editingOptionKey: null,
@@ -283,7 +301,7 @@ function applyStrings() {
   getEl('btn-clear-filters').textContent = STRINGS.recordsSection.clearFiltersButton;
   getEl('btn-print-table').textContent = STRINGS.recordsSection.printButton;
 
-  // Column Headers & Embedded Filters
+  // Column Headers & In-Column Filter Toggles (collapsed by default)
   getEl('th-no').textContent = STRINGS.table.headers.no;
   getEl('th-date').textContent = STRINGS.table.headers.date;
   getEl('th-kiln').textContent = STRINGS.table.headers.kiln;
@@ -293,12 +311,15 @@ function applyStrings() {
   getEl('th-note').textContent = STRINGS.table.headers.note;
   getEl('th-actions').textContent = STRINGS.table.headers.actions;
 
-  getEl('filter-kiln').setAttribute('aria-label', STRINGS.filters.kilnLabel);
-  getEl('filter-truck').setAttribute('aria-label', STRINGS.filters.truckLabel);
-  getEl('filter-tonnage').setAttribute('aria-label', STRINGS.filters.tonnageLabel);
-  getEl('filter-site').setAttribute('aria-label', STRINGS.filters.siteLabel);
+  document.querySelectorAll('[data-filter-clear]').forEach((btn) => {
+    btn.textContent = STRINGS.filters.clearColumnButton;
+  });
+
   getEl('filter-note').setAttribute('aria-label', STRINGS.filters.noteLabel);
   /** @type {HTMLInputElement} */ (getEl('filter-note')).placeholder = STRINGS.filters.notePlaceholder;
+
+  setAllFilterColumnsExpanded(false);
+  updateColumnToggleLabels();
 
   // Dropdown Manager
   getEl('dropdown-manager-heading').textContent = STRINGS.dropdownManager.heading;
@@ -468,7 +489,7 @@ function populateSelect(selectEl, values, placeholderLabel, forcedValue) {
 }
 
 /**
- * Renders all dropdown selects across Add Form, Edit Modal, and Filter Bar.
+ * Renders all dropdown selects across Add Form and checkbox filter lists in Filter Panel.
  */
 function renderAllSelects() {
   const formSelectMap = [
@@ -484,40 +505,204 @@ function renderAllSelects() {
     populateSelect(selectEl, vals, STRINGS.addForm.placeholders.selectOption);
   });
 
-  const filterSelectMap = [
-    { elId: 'filter-kiln', cat: 'kiln_no' },
-    { elId: 'filter-truck', cat: 'truck_no' },
-    { elId: 'filter-tonnage', cat: 'tonnage' },
-    { elId: 'filter-site', cat: 'destination_site' },
-  ];
+  renderFilterCheckboxes();
+}
 
-  filterSelectMap.forEach(({ elId, cat }) => {
-    const selectEl = /** @type {HTMLSelectElement} */ (getEl(elId));
-    const configuredVals = state.options[cat].map((o) => o.value);
-    const recordVals = state.records.map((r) => /** @type {any} */ (r)[cat]).filter(Boolean);
-    const combined = [...new Set([...configuredVals, ...recordVals])];
-    populateSelect(selectEl, combined, STRINGS.filters.allOption, state.filters[cat]);
+/**
+ * Counts how many total filter selections/queries are currently active across columns.
+ * @returns {number}
+ */
+function getActiveFilterSelectionCount() {
+  const checkedCount = FILTER_COLUMNS.reduce(
+    (acc, { cat }) => acc + state.filters[cat].length,
+    0
+  );
+  return checkedCount + (state.filters.note.trim() ? 1 : 0);
+}
+
+/**
+ * Expands or collapses a specific table column's filter list view.
+ * @param {string} colKey
+ * @param {boolean} expanded
+ */
+function setFilterColumnExpanded(colKey, expanded) {
+  state.expandedFilterColumns[colKey] = expanded;
+  const body = getEl(`th-filter-body-${colKey}`);
+  const toggleBtn = getEl(`btn-filter-toggle-${colKey}`);
+  body.hidden = !expanded;
+  toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  updateToggleFilterButtonLabel();
+}
+
+/**
+ * Expands or collapses all checkbox filter column list views at once.
+ * @param {boolean} expanded
+ */
+function setAllFilterColumnsExpanded(expanded) {
+  CHECKBOX_FILTER_KEYS.forEach((colKey) => {
+    setFilterColumnExpanded(colKey, expanded);
+  });
+}
+
+function updateToggleFilterButtonLabel() {
+  const toggleBtn = getEl('btn-toggle-filters');
+  const anyExpanded = CHECKBOX_FILTER_KEYS.some((k) => state.expandedFilterColumns[k]);
+  toggleBtn.setAttribute('aria-expanded', anyExpanded ? 'true' : 'false');
+  const baseText = anyExpanded
+    ? STRINGS.recordsSection.toggleFiltersHide
+    : STRINGS.recordsSection.toggleFiltersShow;
+  const activeCount = getActiveFilterSelectionCount();
+  toggleBtn.textContent = activeCount > 0 ? `${baseText} (${activeCount})` : baseText;
+}
+
+/**
+ * Updates toggle button badges & per-column selection bars across the 4 checkbox filter columns.
+ */
+function updateColumnToggleLabels() {
+  CHECKBOX_FILTER_KEYS.forEach((colKey) => {
+    const toggleBtn = getEl(`btn-filter-toggle-${colKey}`);
+    const labelSpan = toggleBtn.querySelector('.th-filter-toggle-label');
+    const selectedCount = (state.filters[colKey] || []).length;
+
+    toggleBtn.classList.toggle('has-selection', selectedCount > 0);
+    if (labelSpan) {
+      labelSpan.textContent =
+        selectedCount > 0
+          ? `${STRINGS.filters.toggleLabel} (${selectedCount})`
+          : STRINGS.filters.toggleLabel;
+    }
+
+    const bar = getEl(`th-filter-bar-${colKey}`);
+    const countEl = getEl(`filter-count-${colKey}`);
+    bar.hidden = selectedCount === 0;
+    countEl.textContent =
+      selectedCount > 0
+        ? STRINGS.filters.selectedCountTemplate.replace('{count}', String(selectedCount))
+        : '';
   });
 }
 
 /**
- * Computes filtered records based on independent column filters.
+ * Renders the checkbox list views directly inside each filterable table column header.
+ */
+function renderFilterCheckboxes() {
+  FILTER_COLUMNS.forEach(({ cat, labelKey }) => {
+    const listEl = getEl(`filter-list-${cat}`);
+    listEl.setAttribute('aria-label', STRINGS.filters[labelKey]);
+    listEl.innerHTML = '';
+
+    const configuredVals = state.options[cat].map((o) => o.value);
+    const recordVals = state.records.map((r) => /** @type {any} */ (r)[cat]).filter(Boolean);
+    const combined = [...new Set([...configuredVals, ...recordVals])];
+
+    // Prune any stale filter values no longer present in options or records
+    state.filters[cat] = state.filters[cat].filter((val) => combined.includes(val));
+    const selectedVals = state.filters[cat];
+
+    if (combined.length === 0) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'filter-empty-note';
+      emptyEl.textContent = STRINGS.filters.emptyOptions;
+      listEl.appendChild(emptyEl);
+      return;
+    }
+
+    combined.forEach((val) => {
+      const isChecked = selectedVals.includes(val);
+
+      const label = document.createElement('label');
+      label.className = `filter-checkbox-item${isChecked ? ' is-checked' : ''}`;
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'filter-checkbox-input';
+      checkbox.value = val;
+      checkbox.checked = isChecked;
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'filter-checkbox-text';
+      textSpan.textContent = val;
+      textSpan.title = val;
+
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          if (!state.filters[cat].includes(val)) {
+            state.filters[cat].push(val);
+          }
+        } else {
+          state.filters[cat] = state.filters[cat].filter((v) => v !== val);
+        }
+        label.classList.toggle('is-checked', checkbox.checked);
+        state.currentPage = 1;
+        renderRecordsTable();
+      });
+
+      label.appendChild(checkbox);
+      label.appendChild(textSpan);
+      listEl.appendChild(label);
+    });
+  });
+
+  updateColumnToggleLabels();
+}
+
+/**
+ * Updates the slim active multi-column filter summary line and column toggle indicators.
+ * @param {DeliveryRecord[]} filtered
+ */
+function updateFilterSummary(filtered) {
+  const summaryEl = getEl('filter-active-summary');
+  const activeParts = [];
+
+  FILTER_COLUMNS.forEach(({ cat, labelKey }) => {
+    const vals = state.filters[cat];
+    if (vals.length > 0) {
+      activeParts.push(`${STRINGS.filters[labelKey]} (${vals.join(', ')})`);
+    }
+  });
+
+  if (state.filters.note.trim()) {
+    activeParts.push(`${STRINGS.table.headers.note} ("${state.filters.note.trim()}")`);
+  }
+
+  if (activeParts.length > 0) {
+    const tonnageNote = STRINGS.filters.filteredTonnageTemplate.replace(
+      '{tonnage}',
+      computeTotalTonnage(filtered)
+    );
+    summaryEl.textContent = `${STRINGS.filters.activeSummaryPrefix}${activeParts.join(' + ')}${tonnageNote}`;
+    summaryEl.hidden = false;
+  } else {
+    summaryEl.textContent = '';
+    summaryEl.hidden = true;
+  }
+
+  updateColumnToggleLabels();
+  updateToggleFilterButtonLabel();
+}
+
+/**
+ * Computes filtered records based on single or multi-column checkbox & note filters.
+ * Within a column: OR across checked boxes. Across columns: AND across active columns.
  * @returns {DeliveryRecord[]}
  */
 function getFilteredRecords() {
   const noteQuery = state.filters.note.trim().toLowerCase();
 
   return state.records.filter((record) => {
-    if (state.filters.kiln_no && record.kiln_no !== state.filters.kiln_no) {
+    if (state.filters.kiln_no.length > 0 && !state.filters.kiln_no.includes(record.kiln_no)) {
       return false;
     }
-    if (state.filters.truck_no && record.truck_no !== state.filters.truck_no) {
+    if (state.filters.truck_no.length > 0 && !state.filters.truck_no.includes(record.truck_no)) {
       return false;
     }
-    if (state.filters.tonnage && record.tonnage !== state.filters.tonnage) {
+    if (state.filters.tonnage.length > 0 && !state.filters.tonnage.includes(record.tonnage)) {
       return false;
     }
-    if (state.filters.destination_site && record.destination_site !== state.filters.destination_site) {
+    if (
+      state.filters.destination_site.length > 0 &&
+      !state.filters.destination_site.includes(record.destination_site)
+    ) {
       return false;
     }
     if (noteQuery) {
@@ -536,10 +721,10 @@ function getFilteredRecords() {
  */
 function hasActiveFilters() {
   return Boolean(
-    state.filters.kiln_no ||
-      state.filters.truck_no ||
-      state.filters.tonnage ||
-      state.filters.destination_site ||
+    state.filters.kiln_no.length > 0 ||
+      state.filters.truck_no.length > 0 ||
+      state.filters.tonnage.length > 0 ||
+      state.filters.destination_site.length > 0 ||
       state.filters.note.trim()
   );
 }
@@ -775,6 +960,8 @@ function renderRecordsTable() {
   const filtered = getFilteredRecords();
   const totalCount = state.records.length;
   const filteredCount = filtered.length;
+
+  updateFilterSummary(filtered);
 
   // Records section subtitle
   getEl('records-count-line').textContent = STRINGS.recordsSection.showingTemplate
@@ -1162,10 +1349,10 @@ async function handleUpdateDropdownOption(category, item, newValue) {
       opt.id === item.id ? { ...opt, value: newValue } : opt
     );
 
-    if (state.filters[category] === oldValue) {
+    if (state.filters[category].includes(oldValue)) {
       const usedInRecords = state.records.some((r) => /** @type {any} */ (r)[category] === oldValue);
       if (!usedInRecords) {
-        state.filters[category] = '';
+        state.filters[category] = state.filters[category].filter((val) => val !== oldValue);
       }
     }
 
@@ -1216,8 +1403,11 @@ function requestDeleteDropdownOption(category, item) {
       }
 
       state.options[category] = state.options[category].filter((opt) => opt.id !== item.id);
-      if (state.filters[category] === item.value) {
-        state.filters[category] = '';
+      if (state.filters[category].includes(item.value)) {
+        const usedInRecords = state.records.some((r) => /** @type {any} */ (r)[category] === item.value);
+        if (!usedInRecords) {
+          state.filters[category] = state.filters[category].filter((val) => val !== item.value);
+        }
       }
 
       if (state.storageMode === 'local') {
@@ -1507,19 +1697,15 @@ function closeConfirmModal() {
 }
 
 function clearAllFilters() {
-  state.filters.kiln_no = '';
-  state.filters.truck_no = '';
-  state.filters.tonnage = '';
-  state.filters.destination_site = '';
+  state.filters.kiln_no = [];
+  state.filters.truck_no = [];
+  state.filters.tonnage = [];
+  state.filters.destination_site = [];
   state.filters.note = '';
   state.currentPage = 1;
 
-  /** @type {HTMLSelectElement} */ (getEl('filter-kiln')).value = '';
-  /** @type {HTMLSelectElement} */ (getEl('filter-truck')).value = '';
-  /** @type {HTMLSelectElement} */ (getEl('filter-tonnage')).value = '';
-  /** @type {HTMLSelectElement} */ (getEl('filter-site')).value = '';
   /** @type {HTMLInputElement} */ (getEl('filter-note')).value = '';
-
+  renderFilterCheckboxes();
   renderRecordsTable();
 }
 
@@ -1531,17 +1717,17 @@ function handlePrintPdf() {
   getEl('print-generated-at').textContent = `${STRINGS.print.generatedAtLabel} ${formatDisplayDate(new Date())}`;
 
   const activeParts = [];
-  if (state.filters.kiln_no) {
-    activeParts.push(`${STRINGS.table.headers.kiln}: ${state.filters.kiln_no}`);
+  if (state.filters.kiln_no.length > 0) {
+    activeParts.push(`${STRINGS.table.headers.kiln}: ${state.filters.kiln_no.join(', ')}`);
   }
-  if (state.filters.truck_no) {
-    activeParts.push(`${STRINGS.table.headers.truck}: ${state.filters.truck_no}`);
+  if (state.filters.truck_no.length > 0) {
+    activeParts.push(`${STRINGS.table.headers.truck}: ${state.filters.truck_no.join(', ')}`);
   }
-  if (state.filters.tonnage) {
-    activeParts.push(`${STRINGS.table.headers.tonnage}: ${state.filters.tonnage}`);
+  if (state.filters.tonnage.length > 0) {
+    activeParts.push(`${STRINGS.table.headers.tonnage}: ${state.filters.tonnage.join(', ')}`);
   }
-  if (state.filters.destination_site) {
-    activeParts.push(`${STRINGS.table.headers.site}: ${state.filters.destination_site}`);
+  if (state.filters.destination_site.length > 0) {
+    activeParts.push(`${STRINGS.table.headers.site}: ${state.filters.destination_site.join(', ')}`);
   }
   if (state.filters.note.trim()) {
     activeParts.push(`${STRINGS.table.headers.note}: "${state.filters.note.trim()}"`);
@@ -1601,27 +1787,42 @@ function bindEvents() {
   });
   getEl('btn-print-table').addEventListener('click', handlePrintPdf);
 
-  // Independent column filters
-  getEl('filter-kiln').addEventListener('change', (e) => {
-    state.filters.kiln_no = /** @type {HTMLSelectElement} */ (e.target).value;
-    state.currentPage = 1;
-    renderRecordsTable();
+  // In-column checkbox filter list toggles (default collapsed) & toolbar expand/collapse all
+  getEl('btn-toggle-filters').addEventListener('click', () => {
+    const anyExpanded = CHECKBOX_FILTER_KEYS.some((k) => state.expandedFilterColumns[k]);
+    setAllFilterColumnsExpanded(!anyExpanded);
   });
-  getEl('filter-truck').addEventListener('change', (e) => {
-    state.filters.truck_no = /** @type {HTMLSelectElement} */ (e.target).value;
-    state.currentPage = 1;
-    renderRecordsTable();
+
+  document.querySelectorAll('.th-filter-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const colKey = /** @type {HTMLElement} */ (btn).dataset.filterCol;
+      if (!colKey) {
+        return;
+      }
+      const nextExpanded = !state.expandedFilterColumns[colKey];
+      setFilterColumnExpanded(colKey, nextExpanded);
+    });
   });
-  getEl('filter-tonnage').addEventListener('change', (e) => {
-    state.filters.tonnage = /** @type {HTMLSelectElement} */ (e.target).value;
-    state.currentPage = 1;
-    renderRecordsTable();
+
+  document.querySelectorAll('[data-filter-clear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cat = /** @type {HTMLElement} */ (btn).dataset.filterClear;
+      if (!cat) {
+        return;
+      }
+      state.filters[cat] = [];
+      state.currentPage = 1;
+      getEl(`filter-list-${cat}`)
+        .querySelectorAll('.filter-checkbox-input')
+        .forEach((inputEl) => {
+          const cb = /** @type {HTMLInputElement} */ (inputEl);
+          cb.checked = false;
+          cb.closest('.filter-checkbox-item')?.classList.remove('is-checked');
+        });
+      renderRecordsTable();
+    });
   });
-  getEl('filter-site').addEventListener('change', (e) => {
-    state.filters.destination_site = /** @type {HTMLSelectElement} */ (e.target).value;
-    state.currentPage = 1;
-    renderRecordsTable();
-  });
+
   getEl('filter-note').addEventListener('input', (e) => {
     state.filters.note = /** @type {HTMLInputElement} */ (e.target).value;
     state.currentPage = 1;

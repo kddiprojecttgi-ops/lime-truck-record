@@ -147,10 +147,18 @@
             <p id="records-count-line" class="panel-description"></p>
           </div>
           <div class="panel-toolbar">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              id="btn-toggle-filters"
+              aria-expanded="false"
+            ></button>
             <button type="button" class="btn btn-secondary" id="btn-clear-filters"></button>
             <button type="button" class="btn btn-primary" id="btn-print-table"></button>
           </div>
         </div>
+
+        <p class="filter-active-summary no-print" id="filter-active-summary" hidden></p>
 
         <!-- Print-Only Header -->
         <div class="print-only print-header">
@@ -174,34 +182,110 @@
                 <th scope="col" class="col-kiln">
                   <div class="th-cell-stack">
                     <span class="th-title" id="th-kiln"></span>
-                    <select id="filter-kiln" class="th-filter-control no-print"></select>
+                    <button
+                      type="button"
+                      class="th-filter-toggle no-print"
+                      id="btn-filter-toggle-kiln_no"
+                      data-filter-col="kiln_no"
+                      aria-expanded="false"
+                      aria-controls="th-filter-body-kiln_no"
+                    >
+                      <span class="th-filter-toggle-label"></span>
+                      <svg class="th-filter-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                    <div class="th-filter-body no-print" id="th-filter-body-kiln_no" hidden>
+                      <div class="th-filter-body-bar" id="th-filter-bar-kiln_no" hidden>
+                        <span class="th-filter-selected-count" id="filter-count-kiln_no"></span>
+                        <button type="button" class="text-action-btn th-filter-clear" data-filter-clear="kiln_no"></button>
+                      </div>
+                      <div class="th-filter-list" id="filter-list-kiln_no" role="group"></div>
+                    </div>
                   </div>
                 </th>
                 <th scope="col" class="col-truck">
                   <div class="th-cell-stack">
                     <span class="th-title" id="th-truck"></span>
-                    <select id="filter-truck" class="th-filter-control no-print"></select>
+                    <button
+                      type="button"
+                      class="th-filter-toggle no-print"
+                      id="btn-filter-toggle-truck_no"
+                      data-filter-col="truck_no"
+                      aria-expanded="false"
+                      aria-controls="th-filter-body-truck_no"
+                    >
+                      <span class="th-filter-toggle-label"></span>
+                      <svg class="th-filter-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                    <div class="th-filter-body no-print" id="th-filter-body-truck_no" hidden>
+                      <div class="th-filter-body-bar" id="th-filter-bar-truck_no" hidden>
+                        <span class="th-filter-selected-count" id="filter-count-truck_no"></span>
+                        <button type="button" class="text-action-btn th-filter-clear" data-filter-clear="truck_no"></button>
+                      </div>
+                      <div class="th-filter-list" id="filter-list-truck_no" role="group"></div>
+                    </div>
                   </div>
                 </th>
                 <th scope="col" class="col-tonnage numeric-col">
                   <div class="th-cell-stack">
                     <span class="th-title" id="th-tonnage"></span>
-                    <select id="filter-tonnage" class="th-filter-control no-print"></select>
+                    <button
+                      type="button"
+                      class="th-filter-toggle no-print"
+                      id="btn-filter-toggle-tonnage"
+                      data-filter-col="tonnage"
+                      aria-expanded="false"
+                      aria-controls="th-filter-body-tonnage"
+                    >
+                      <span class="th-filter-toggle-label"></span>
+                      <svg class="th-filter-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                    <div class="th-filter-body no-print" id="th-filter-body-tonnage" hidden>
+                      <div class="th-filter-body-bar" id="th-filter-bar-tonnage" hidden>
+                        <span class="th-filter-selected-count" id="filter-count-tonnage"></span>
+                        <button type="button" class="text-action-btn th-filter-clear" data-filter-clear="tonnage"></button>
+                      </div>
+                      <div class="th-filter-list" id="filter-list-tonnage" role="group"></div>
+                    </div>
                   </div>
                 </th>
                 <th scope="col" class="col-site">
                   <div class="th-cell-stack">
                     <span class="th-title" id="th-site"></span>
-                    <select id="filter-site" class="th-filter-control no-print"></select>
+                    <button
+                      type="button"
+                      class="th-filter-toggle no-print"
+                      id="btn-filter-toggle-destination_site"
+                      data-filter-col="destination_site"
+                      aria-expanded="false"
+                      aria-controls="th-filter-body-destination_site"
+                    >
+                      <span class="th-filter-toggle-label"></span>
+                      <svg class="th-filter-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                    <div class="th-filter-body no-print" id="th-filter-body-destination_site" hidden>
+                      <div class="th-filter-body-bar" id="th-filter-bar-destination_site" hidden>
+                        <span class="th-filter-selected-count" id="filter-count-destination_site"></span>
+                        <button type="button" class="text-action-btn th-filter-clear" data-filter-clear="destination_site"></button>
+                      </div>
+                      <div class="th-filter-list" id="filter-list-destination_site" role="group"></div>
+                    </div>
                   </div>
                 </th>
                 <th scope="col" class="col-note">
                   <div class="th-cell-stack">
                     <span class="th-title" id="th-note"></span>
                     <input
-                      type="search"
+                      type="text"
                       id="filter-note"
-                      class="th-filter-control no-print"
+                      class="th-filter-search no-print"
                       autocomplete="off"
                     />
                   </div>

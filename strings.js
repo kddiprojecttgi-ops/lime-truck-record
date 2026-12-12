@@ -53,18 +53,26 @@ export const STRINGS = {
   recordsSection: {
     heading: 'ပို့ဆောင်မှု မှတ်တမ်းဇယား',
     showingTemplate: 'မှတ်တမ်း {filtered} ခု (စုစုပေါင်း {total} ခု)',
+    toggleFiltersShow: 'Filter ဖွင့်မည်',
+    toggleFiltersHide: 'Filter ပိတ်မည်',
     clearFiltersButton: 'Filter ရှင်းမည်',
     printButton: 'Print as PDF',
   },
 
   filters: {
     allOption: 'အားလုံး',
-    kilnLabel: 'ဖိုနံပါတ် Filter',
-    truckLabel: 'ကားနံပါတ် Filter',
-    tonnageLabel: 'ဖန် Filter',
-    siteLabel: 'ပို့မယ့်ဆိုဒ် Filter',
+    toggleLabel: 'Filter',
+    kilnLabel: 'ဖိုနံပါတ်',
+    truckLabel: 'ကားနံပါတ်',
+    tonnageLabel: 'ဖန်',
+    siteLabel: 'ပို့မယ့်ဆိုဒ်',
     noteLabel: 'မှတ်ချက် ရှာရန်',
     notePlaceholder: 'မှတ်ချက်ဖြင့် ရှာဖွေပါ...',
+    clearColumnButton: 'ရှင်းမည်',
+    selectedCountTemplate: '{count} ခု',
+    emptyOptions: 'ရွေးချယ်စရာ မရှိသေးပါ',
+    activeSummaryPrefix: 'ပေါင်းစစ်နေသည် - ',
+    filteredTonnageTemplate: ' · စုစုပေါင်း {tonnage} ဖန်',
   },
 
   table: {
