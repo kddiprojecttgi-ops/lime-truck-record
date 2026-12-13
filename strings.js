@@ -86,6 +86,7 @@ export const STRINGS = {
       note: 'မှတ်ချက်',
       actions: 'လုပ်ဆောင်ချက်',
     },
+    sortButtonTitle: '{column} အလိုက် စီမည်',
     editButton: 'Edit',
     deleteButton: 'Delete',
     emptyNoteFallback: '—',

@@ -176,12 +176,38 @@
                 <th scope="col" class="col-no">
                   <span class="th-title" id="th-no"></span>
                 </th>
-                <th scope="col" class="col-date">
-                  <span class="th-title" id="th-date"></span>
+                <th scope="col" class="col-date" aria-sort="descending">
+                  <div class="th-title-row">
+                    <span class="th-title" id="th-date"></span>
+                    <button
+                      type="button"
+                      class="th-sort-btn no-print"
+                      data-sort-col="delivery_date"
+                      data-sort-dir="desc"
+                    >
+                      <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                        <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                        <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                      </svg>
+                    </button>
+                  </div>
                 </th>
-                <th scope="col" class="col-kiln">
+                <th scope="col" class="col-kiln" aria-sort="none">
                   <div class="th-cell-stack">
-                    <span class="th-title" id="th-kiln"></span>
+                    <div class="th-title-row">
+                      <span class="th-title" id="th-kiln"></span>
+                      <button
+                        type="button"
+                        class="th-sort-btn no-print"
+                        data-sort-col="kiln_no"
+                        data-sort-dir="none"
+                      >
+                        <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                          <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                          <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="th-filter-toggle no-print"
@@ -204,9 +230,22 @@
                     </div>
                   </div>
                 </th>
-                <th scope="col" class="col-truck">
+                <th scope="col" class="col-truck" aria-sort="none">
                   <div class="th-cell-stack">
-                    <span class="th-title" id="th-truck"></span>
+                    <div class="th-title-row">
+                      <span class="th-title" id="th-truck"></span>
+                      <button
+                        type="button"
+                        class="th-sort-btn no-print"
+                        data-sort-col="truck_no"
+                        data-sort-dir="none"
+                      >
+                        <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                          <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                          <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="th-filter-toggle no-print"
@@ -229,9 +268,22 @@
                     </div>
                   </div>
                 </th>
-                <th scope="col" class="col-tonnage numeric-col">
+                <th scope="col" class="col-tonnage numeric-col" aria-sort="none">
                   <div class="th-cell-stack">
-                    <span class="th-title" id="th-tonnage"></span>
+                    <div class="th-title-row">
+                      <span class="th-title" id="th-tonnage"></span>
+                      <button
+                        type="button"
+                        class="th-sort-btn no-print"
+                        data-sort-col="tonnage"
+                        data-sort-dir="none"
+                      >
+                        <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                          <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                          <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="th-filter-toggle no-print"
@@ -254,9 +306,22 @@
                     </div>
                   </div>
                 </th>
-                <th scope="col" class="col-site">
+                <th scope="col" class="col-site" aria-sort="none">
                   <div class="th-cell-stack">
-                    <span class="th-title" id="th-site"></span>
+                    <div class="th-title-row">
+                      <span class="th-title" id="th-site"></span>
+                      <button
+                        type="button"
+                        class="th-sort-btn no-print"
+                        data-sort-col="destination_site"
+                        data-sort-dir="none"
+                      >
+                        <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                          <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                          <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       class="th-filter-toggle no-print"
@@ -279,9 +344,22 @@
                     </div>
                   </div>
                 </th>
-                <th scope="col" class="col-note">
+                <th scope="col" class="col-note" aria-sort="none">
                   <div class="th-cell-stack">
-                    <span class="th-title" id="th-note"></span>
+                    <div class="th-title-row">
+                      <span class="th-title" id="th-note"></span>
+                      <button
+                        type="button"
+                        class="th-sort-btn no-print"
+                        data-sort-col="note"
+                        data-sort-dir="none"
+                      >
+                        <svg class="th-sort-icon" width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                          <path class="sort-arrow-up" d="M6 1.5L9.5 5.5H2.5L6 1.5Z" fill="currentColor" />
+                          <path class="sort-arrow-down" d="M6 12.5L2.5 8.5H9.5L6 12.5Z" fill="currentColor" />
+                        </svg>
+                      </button>
+                    </div>
                     <input
                       type="text"
                       id="filter-note"

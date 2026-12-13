@@ -16,6 +16,15 @@ const FILTER_COLUMNS = [
   { cat: 'destination_site', labelKey: 'siteLabel' },
 ];
 const CHECKBOX_FILTER_KEYS = ['kiln_no', 'truck_no', 'tonnage', 'destination_site'];
+/** @type {Record<string, () => string>} */
+const SORT_COLUMN_LABELS = {
+  delivery_date: () => STRINGS.table.headers.date,
+  kiln_no: () => STRINGS.table.headers.kiln,
+  truck_no: () => STRINGS.table.headers.truck,
+  tonnage: () => STRINGS.table.headers.tonnage,
+  destination_site: () => STRINGS.table.headers.site,
+  note: () => STRINGS.table.headers.note,
+};
 const PAGE_SIZE = 50;
 
 /**
@@ -70,6 +79,11 @@ const state = {
     truck_no: false,
     tonnage: false,
     destination_site: false,
+  },
+  sort: {
+    column: 'delivery_date',
+    /** @type {'asc' | 'desc'} */
+    direction: 'desc',
   },
   /** @type {string | null} */
   editingOptionKey: null,
@@ -250,16 +264,94 @@ function saveOptionsToLocalStorage() {
   localStorage.setItem(LOCAL_STORAGE_KEYS.options, JSON.stringify(state.options));
 }
 
+/**
+ * Default newest-first date tie-breaker comparator.
+ * @param {DeliveryRecord} a
+ * @param {DeliveryRecord} b
+ * @returns {number}
+ */
+function compareDateDesc(a, b) {
+  const timeA = new Date(a.delivery_date).getTime() || 0;
+  const timeB = new Date(b.delivery_date).getTime() || 0;
+  if (timeB !== timeA) {
+    return timeB - timeA;
+  }
+  const createdA = new Date(a.created_at || 0).getTime() || 0;
+  const createdB = new Date(b.created_at || 0).getTime() || 0;
+  return createdB - createdA;
+}
+
 function sortRecords() {
+  const { column, direction } = state.sort;
+  const dirMultiplier = direction === 'asc' ? 1 : -1;
+
   state.records.sort((a, b) => {
-    const timeA = new Date(a.delivery_date).getTime() || 0;
-    const timeB = new Date(b.delivery_date).getTime() || 0;
-    if (timeB !== timeA) {
-      return timeB - timeA;
+    if (column === 'delivery_date') {
+      return compareDateDesc(b, a) * dirMultiplier;
     }
-    const createdA = new Date(a.created_at || 0).getTime() || 0;
-    const createdB = new Date(b.created_at || 0).getTime() || 0;
-    return createdB - createdA;
+
+    let cmp = 0;
+
+    if (column === 'tonnage') {
+      const numA = parseTonnageValue(a.tonnage);
+      const numB = parseTonnageValue(b.tonnage);
+      cmp = numA - numB;
+      if (cmp === 0) {
+        cmp = String(a.tonnage || '').localeCompare(String(b.tonnage || ''), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+      }
+    } else {
+      const valA = String(/** @type {any} */ (a)[column] || '').trim();
+      const valB = String(/** @type {any} */ (b)[column] || '').trim();
+
+      if (column === 'note') {
+        if (!valA && valB) {
+          return 1;
+        }
+        if (valA && !valB) {
+          return -1;
+        }
+      }
+
+      cmp = valA.localeCompare(valB, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+    }
+
+    if (cmp !== 0) {
+      return cmp * dirMultiplier;
+    }
+
+    return compareDateDesc(a, b);
+  });
+}
+
+function updateSortIndicators() {
+  document.querySelectorAll('.th-sort-btn').forEach((btn) => {
+    const sortBtn = /** @type {HTMLButtonElement} */ (btn);
+    const col = sortBtn.dataset.sortCol || '';
+    const isActive = state.sort.column === col;
+    const dir = isActive ? state.sort.direction : 'none';
+    sortBtn.dataset.sortDir = dir;
+    sortBtn.classList.toggle('is-active', isActive);
+
+    const colLabelGetter = SORT_COLUMN_LABELS[col];
+    if (colLabelGetter) {
+      const titleText = STRINGS.table.sortButtonTitle.replace('{column}', colLabelGetter());
+      sortBtn.title = titleText;
+      sortBtn.setAttribute('aria-label', titleText);
+    }
+
+    const th = sortBtn.closest('th');
+    if (th) {
+      th.setAttribute(
+        'aria-sort',
+        dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'
+      );
+    }
   });
 }
 
@@ -320,6 +412,7 @@ function applyStrings() {
 
   setAllFilterColumnsExpanded(false);
   updateColumnToggleLabels();
+  updateSortIndicators();
 
   // Dropdown Manager
   getEl('dropdown-manager-heading').textContent = STRINGS.dropdownManager.heading;
@@ -1786,6 +1879,26 @@ function bindEvents() {
     window.location.reload();
   });
   getEl('btn-print-table').addEventListener('click', handlePrintPdf);
+
+  // Column sort buttons next to column titles
+  document.querySelectorAll('.th-sort-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const col = /** @type {HTMLElement} */ (btn).dataset.sortCol;
+      if (!col) {
+        return;
+      }
+      if (state.sort.column === col) {
+        state.sort.direction = state.sort.direction === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.sort.column = col;
+        state.sort.direction = 'asc';
+      }
+      state.currentPage = 1;
+      sortRecords();
+      updateSortIndicators();
+      renderRecordsTable();
+    });
+  });
 
   // In-column checkbox filter list toggles (default collapsed) & toolbar expand/collapse all
   getEl('btn-toggle-filters').addEventListener('click', () => {

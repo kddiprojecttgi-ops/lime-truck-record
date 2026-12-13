@@ -516,18 +516,73 @@ input[type='datetime-local'].field-control {
   min-width: 0;
 }
 
+.th-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
 .th-title {
   display: block;
   line-height: 1.4;
 }
 
-.numeric-col .th-title {
-  text-align: right;
+.numeric-col .th-cell-stack {
+  align-items: flex-end;
+}
+
+.numeric-col .th-title-row {
+  justify-content: flex-end;
   width: 100%;
 }
 
-.numeric-col .th-cell-stack {
-  align-items: flex-end;
+.th-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.th-sort-btn:hover {
+  background-color: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.th-sort-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+.th-sort-btn.is-active {
+  background-color: rgba(15, 76, 129, 0.08);
+  border-color: rgba(15, 76, 129, 0.25);
+  color: var(--accent-primary);
+}
+
+.th-sort-btn[data-sort-dir='none'] .sort-arrow-up,
+.th-sort-btn[data-sort-dir='none'] .sort-arrow-down {
+  opacity: 0.48;
+}
+
+.th-sort-btn[data-sort-dir='asc'] .sort-arrow-up,
+.th-sort-btn[data-sort-dir='desc'] .sort-arrow-down {
+  opacity: 1;
+}
+
+.th-sort-btn[data-sort-dir='asc'] .sort-arrow-down,
+.th-sort-btn[data-sort-dir='desc'] .sort-arrow-up {
+  opacity: 0.22;
 }
 
 /* Slim Active Filter Summary Bar */
