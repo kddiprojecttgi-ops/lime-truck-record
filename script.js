@@ -15,7 +15,6 @@ const FILTER_COLUMNS = [
   { cat: 'tonnage', labelKey: 'tonnageLabel' },
   { cat: 'destination_site', labelKey: 'siteLabel' },
 ];
-const CHECKBOX_FILTER_KEYS = ['kiln_no', 'truck_no', 'tonnage', 'destination_site'];
 /** @type {Record<string, () => string>} */
 const SORT_COLUMN_LABELS = {
   delivery_date: () => STRINGS.table.headers.date,
@@ -26,6 +25,9 @@ const SORT_COLUMN_LABELS = {
   note: () => STRINGS.table.headers.note,
 };
 const PAGE_SIZE = 50;
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** @type {number | null} */
+let noteFilterTimer = null;
 
 /**
  * @typedef {Object} DeliveryRecord
@@ -49,7 +51,6 @@ const PAGE_SIZE = 50;
 const state = {
   /** @type {'supabase' | 'local'} */
   storageMode: 'supabase',
-  loading: true,
   submittingAdd: false,
   submittingEdit: false,
   currentPage: 1,
@@ -125,6 +126,24 @@ function getNextSequentialId(items) {
  */
 function getAllDropdownOptions() {
   return DROPDOWN_CATEGORIES.flatMap((cat) => state.options[cat] || []);
+}
+
+/**
+ * Normalizes a raw Supabase record row into a DeliveryRecord.
+ * @param {any} row
+ * @returns {DeliveryRecord}
+ */
+function normalizeRecord(row) {
+  return {
+    id: String(row.id),
+    delivery_date: String(row.delivery_date),
+    kiln_no: String(row.kiln_no || ''),
+    truck_no: String(row.truck_no || ''),
+    tonnage: String(row.tonnage || ''),
+    destination_site: String(row.destination_site || ''),
+    note: String(row.note || ''),
+    created_at: row.created_at ? String(row.created_at) : undefined,
+  };
 }
 
 /**
@@ -271,13 +290,13 @@ function saveOptionsToLocalStorage() {
  * @returns {number}
  */
 function compareDateDesc(a, b) {
-  const timeA = new Date(a.delivery_date).getTime() || 0;
-  const timeB = new Date(b.delivery_date).getTime() || 0;
+  const timeA = Date.parse(a.delivery_date) || 0;
+  const timeB = Date.parse(b.delivery_date) || 0;
   if (timeB !== timeA) {
     return timeB - timeA;
   }
-  const createdA = new Date(a.created_at || 0).getTime() || 0;
-  const createdB = new Date(b.created_at || 0).getTime() || 0;
+  const createdA = a.created_at ? Date.parse(a.created_at) || 0 : 0;
+  const createdB = b.created_at ? Date.parse(b.created_at) || 0 : 0;
   return createdB - createdA;
 }
 
@@ -297,10 +316,7 @@ function sortRecords() {
       const numB = parseTonnageValue(b.tonnage);
       cmp = numA - numB;
       if (cmp === 0) {
-        cmp = String(a.tonnage || '').localeCompare(String(b.tonnage || ''), undefined, {
-          numeric: true,
-          sensitivity: 'base',
-        });
+        cmp = naturalCollator.compare(String(a.tonnage || ''), String(b.tonnage || ''));
       }
     } else {
       const valA = String(/** @type {any} */ (a)[column] || '').trim();
@@ -315,10 +331,7 @@ function sortRecords() {
         }
       }
 
-      cmp = valA.localeCompare(valB, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      });
+      cmp = naturalCollator.compare(valA, valB);
     }
 
     if (cmp !== 0) {
@@ -484,7 +497,6 @@ function updateConnectionStatus(status) {
  * @param {boolean} [showReconnectToast]
  */
 async function loadInitialData(showReconnectToast = false) {
-  state.loading = true;
   state.editingOptionKey = null;
   updateConnectionStatus('connecting');
   renderTableLoading();
@@ -517,18 +529,7 @@ async function loadInitialData(showReconnectToast = false) {
       });
     }
 
-    state.records = Array.isArray(recordRows)
-      ? recordRows.map((row) => ({
-          id: String(row.id),
-          delivery_date: String(row.delivery_date),
-          kiln_no: String(row.kiln_no || ''),
-          truck_no: String(row.truck_no || ''),
-          tonnage: String(row.tonnage || ''),
-          destination_site: String(row.destination_site || ''),
-          note: String(row.note || ''),
-          created_at: row.created_at ? String(row.created_at) : undefined,
-        }))
-      : [];
+    state.records = Array.isArray(recordRows) ? recordRows.map(normalizeRecord) : [];
 
     sortRecords();
 
@@ -541,7 +542,6 @@ async function loadInitialData(showReconnectToast = false) {
     getEl('sync-banner').hidden = false;
     loadFromLocalStorage();
   } finally {
-    state.loading = false;
     renderAll();
   }
 }
@@ -555,12 +555,12 @@ async function loadInitialData(showReconnectToast = false) {
  */
 function populateSelect(selectEl, values, placeholderLabel, forcedValue) {
   const previousValue = forcedValue !== undefined ? forcedValue : selectEl.value;
-  selectEl.innerHTML = '';
+  const fragment = document.createDocumentFragment();
 
   const defaultOpt = document.createElement('option');
   defaultOpt.value = '';
   defaultOpt.textContent = placeholderLabel;
-  selectEl.appendChild(defaultOpt);
+  fragment.appendChild(defaultOpt);
 
   const uniqueValues = [...new Set(values)];
   if (previousValue && !uniqueValues.includes(previousValue)) {
@@ -571,14 +571,13 @@ function populateSelect(selectEl, values, placeholderLabel, forcedValue) {
     const opt = document.createElement('option');
     opt.value = val;
     opt.textContent = val;
-    selectEl.appendChild(opt);
+    fragment.appendChild(opt);
   });
 
-  if (previousValue && uniqueValues.includes(previousValue)) {
-    selectEl.value = previousValue;
-  } else {
-    selectEl.value = '';
-  }
+  selectEl.innerHTML = '';
+  selectEl.appendChild(fragment);
+
+  selectEl.value = previousValue && uniqueValues.includes(previousValue) ? previousValue : '';
 }
 
 /**
@@ -632,14 +631,14 @@ function setFilterColumnExpanded(colKey, expanded) {
  * @param {boolean} expanded
  */
 function setAllFilterColumnsExpanded(expanded) {
-  CHECKBOX_FILTER_KEYS.forEach((colKey) => {
-    setFilterColumnExpanded(colKey, expanded);
+  FILTER_COLUMNS.forEach(({ cat }) => {
+    setFilterColumnExpanded(cat, expanded);
   });
 }
 
 function updateToggleFilterButtonLabel() {
   const toggleBtn = getEl('btn-toggle-filters');
-  const anyExpanded = CHECKBOX_FILTER_KEYS.some((k) => state.expandedFilterColumns[k]);
+  const anyExpanded = FILTER_COLUMNS.some(({ cat }) => state.expandedFilterColumns[cat]);
   toggleBtn.setAttribute('aria-expanded', anyExpanded ? 'true' : 'false');
   const baseText = anyExpanded
     ? STRINGS.recordsSection.toggleFiltersHide
@@ -652,7 +651,7 @@ function updateToggleFilterButtonLabel() {
  * Updates toggle button badges & per-column selection bars across the 4 checkbox filter columns.
  */
 function updateColumnToggleLabels() {
-  CHECKBOX_FILTER_KEYS.forEach((colKey) => {
+  FILTER_COLUMNS.forEach(({ cat: colKey }) => {
     const toggleBtn = getEl(`btn-filter-toggle-${colKey}`);
     const labelSpan = toggleBtn.querySelector('.th-filter-toggle-label');
     const selectedCount = (state.filters[colKey] || []).length;
@@ -700,6 +699,7 @@ function renderFilterCheckboxes() {
       return;
     }
 
+    const fragment = document.createDocumentFragment();
     combined.forEach((val) => {
       const isChecked = selectedVals.includes(val);
 
@@ -732,11 +732,10 @@ function renderFilterCheckboxes() {
 
       label.appendChild(checkbox);
       label.appendChild(textSpan);
-      listEl.appendChild(label);
+      fragment.appendChild(label);
     });
+    listEl.appendChild(fragment);
   });
-
-  updateColumnToggleLabels();
 }
 
 /**
@@ -988,6 +987,7 @@ function renderPagination(filteredCount, startIndex, endIndex, totalPages) {
 
   const controls = getEl('pagination-controls');
   controls.innerHTML = '';
+  const fragment = document.createDocumentFragment();
 
   const prevBtn = document.createElement('button');
   prevBtn.type = 'button';
@@ -1001,14 +1001,14 @@ function renderPagination(filteredCount, startIndex, endIndex, totalPages) {
       getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
-  controls.appendChild(prevBtn);
+  fragment.appendChild(prevBtn);
 
   getPaginationItems(state.currentPage, totalPages).forEach((item) => {
     if (item === 'ellipsis') {
       const span = document.createElement('span');
       span.className = 'pagination-ellipsis';
       span.textContent = '…';
-      controls.appendChild(span);
+      fragment.appendChild(span);
       return;
     }
 
@@ -1026,7 +1026,7 @@ function renderPagination(filteredCount, startIndex, endIndex, totalPages) {
         getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
-    controls.appendChild(pageBtn);
+    fragment.appendChild(pageBtn);
   });
 
   const nextBtn = document.createElement('button');
@@ -1041,7 +1041,8 @@ function renderPagination(filteredCount, startIndex, endIndex, totalPages) {
       getEl('records-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
-  controls.appendChild(nextBtn);
+  fragment.appendChild(nextBtn);
+  controls.appendChild(fragment);
 }
 
 /**
@@ -1111,6 +1112,7 @@ function renderRecordsTable() {
 function renderDropdownManager() {
   const grid = getEl('dropdown-manager-grid');
   grid.innerHTML = '';
+  const gridFragment = document.createDocumentFragment();
 
   DROPDOWN_CATEGORIES.forEach((category) => {
     const config = STRINGS.dropdownManager.categories[category];
@@ -1296,8 +1298,10 @@ function renderDropdownManager() {
       col.appendChild(list);
     }
 
-    grid.appendChild(col);
+    gridFragment.appendChild(col);
   });
+
+  grid.appendChild(gridFragment);
 }
 
 /**
@@ -1573,16 +1577,7 @@ async function handleAddRecordSubmit(event) {
       });
       const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
       createdRecord = row
-        ? {
-            id: String(row.id),
-            delivery_date: String(row.delivery_date),
-            kiln_no: String(row.kiln_no || ''),
-            truck_no: String(row.truck_no || ''),
-            tonnage: String(row.tonnage || ''),
-            destination_site: String(row.destination_site || ''),
-            note: String(row.note || ''),
-            created_at: row.created_at ? String(row.created_at) : undefined,
-          }
+        ? normalizeRecord(row)
         : {
             id: getNextSequentialId(state.records),
             ...payload,
@@ -1790,6 +1785,10 @@ function closeConfirmModal() {
 }
 
 function clearAllFilters() {
+  if (noteFilterTimer !== null) {
+    clearTimeout(noteFilterTimer);
+    noteFilterTimer = null;
+  }
   state.filters.kiln_no = [];
   state.filters.truck_no = [];
   state.filters.tonnage = [];
@@ -1902,7 +1901,7 @@ function bindEvents() {
 
   // In-column checkbox filter list toggles (default collapsed) & toolbar expand/collapse all
   getEl('btn-toggle-filters').addEventListener('click', () => {
-    const anyExpanded = CHECKBOX_FILTER_KEYS.some((k) => state.expandedFilterColumns[k]);
+    const anyExpanded = FILTER_COLUMNS.some(({ cat }) => state.expandedFilterColumns[cat]);
     setAllFilterColumnsExpanded(!anyExpanded);
   });
 
@@ -1939,7 +1938,13 @@ function bindEvents() {
   getEl('filter-note').addEventListener('input', (e) => {
     state.filters.note = /** @type {HTMLInputElement} */ (e.target).value;
     state.currentPage = 1;
-    renderRecordsTable();
+    if (noteFilterTimer !== null) {
+      clearTimeout(noteFilterTimer);
+    }
+    noteFilterTimer = window.setTimeout(() => {
+      noteFilterTimer = null;
+      renderRecordsTable();
+    }, 120);
   });
 
   getEl('btn-clear-filters').addEventListener('click', clearAllFilters);

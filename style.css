@@ -226,7 +226,6 @@ body {
 /* Forms */
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -333,12 +332,7 @@ input[type='datetime-local'].field-control {
   font-variant-numeric: tabular-nums;
 }
 
-.field-control:focus {
-  outline: none;
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px var(--accent-primary-ring);
-}
-
+.field-control:focus,
 .field-control:focus-visible {
   outline: none;
   border-color: var(--accent-primary);
@@ -1256,10 +1250,6 @@ input[type='datetime-local'].field-control {
 
 /* Responsive Breakpoints */
 @media (max-width: 1120px) {
-  .form-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .dropdown-manager-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1453,10 +1443,6 @@ input[type='datetime-local'].field-control {
     padding: 6px 8px;
     text-align: left;
     color: #000000;
-  }
-
-  .records-table td::before {
-    display: none !important;
   }
 
   .records-table thead th {

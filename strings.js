@@ -4,8 +4,8 @@
  */
 export const STRINGS = {
   app: {
-    documentTitle: 'ထုံးပို့စာရင်း',
-    brandTitle: 'ထုံးပို့စာရင်း',
+    documentTitle: 'ထုံးကားစာရင်း',
+    brandTitle: 'ထုံးကားစာရင်း',
   },
 
   nav: {
@@ -60,7 +60,6 @@ export const STRINGS = {
   },
 
   filters: {
-    allOption: 'အားလုံး',
     toggleLabel: 'Filter',
     kilnLabel: 'ဖိုနံပါတ်',
     truckLabel: 'ကားနံပါတ်',
@@ -155,7 +154,6 @@ export const STRINGS = {
 
   messages: {
     validationRequired: 'ကျေးဇူးပြု၍ ရက်စွဲနှင့် Dropdown အားလုံးကို ပြည့်စုံစွာ ဖြည့်စွက်ပါ။',
-    validationMissingOptions: 'Dropdown စာရင်းအားလုံးတွင် အနည်းဆုံး ရွေးချယ်စရာ (၁) ခုစီ ရှိရန် လိုအပ်ပါသည်။',
     recordAdded: 'မှတ်တမ်းအသစ် ထည့်သွင်းပြီးပါပြီ။',
     recordUpdated: 'မှတ်တမ်းကို ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ။',
     recordDeleted: 'မှတ်တမ်းကို ဖျက်လိုက်ပါပြီ။',
@@ -169,7 +167,7 @@ export const STRINGS = {
   },
 
   print: {
-    title: 'ထုံးပို့စာရင်း',
+    title: 'ထုံးကားစာရင်း',
     generatedAtLabel: 'Print ထုတ်သည့်အချိန်:',
     activeFiltersLabel: 'Filter:',
     allRecordsFilterLabel: 'မှတ်တမ်းအားလုံး',
